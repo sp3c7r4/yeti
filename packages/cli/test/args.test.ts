@@ -49,6 +49,11 @@ test("host, port and gateway key", () => {
   expect(parse("--model ollama/a --host [::1]").host).toBe("::1");
 });
 
+test("--chat turns the chat page on", () => {
+  expect(parse("--model ollama/a --chat").chat).toBe(true);
+  expect(parse("--model ollama/a").chat).toBeFalsy();
+});
+
 test("help and version", () => {
   expect(parseCli([], {})).toBe("help");
   expect(parseCli(["--help"], {})).toBe("help");

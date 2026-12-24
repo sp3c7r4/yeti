@@ -32,14 +32,16 @@ async function main() {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 
-  const url = `http://${host}:${gateway.port}/v1`;
+  const origin = `http://${host}:${gateway.port}`;
+  const url = `${origin}/v1`;
+  const chat = options.chat ? `${origin}/chat` : undefined;
   const models = [...options.models.keys()];
   if (!process.stdout.isTTY || process.env.TERM === "dumb") {
-    return console.log(`Yeti is running at ${url}\nModels: ${models.join(", ")}`);
+    return console.log(`Yeti is running at ${url}\nModels: ${models.join(", ")}${chat ? `\nChat: ${chat}` : ""}`);
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
-  console.log(banner({ version: readVersion(), url, models, access }, process.stdout.columns, !process.env.NO_COLOR));
+  console.log(banner({ version: readVersion(), url, models, access, chat }, process.stdout.columns, !process.env.NO_COLOR));
 }
 
 main().catch((error: Error) => {

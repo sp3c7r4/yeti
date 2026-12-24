@@ -3,7 +3,7 @@ import { isLoopback, type GatewayOptions, type Target } from "@yeti/core";
 
 type Env = Record<string, string | undefined>;
 
-export const USAGE = `Yeti gives your apps one OpenAI-compatible address for any AI model.
+export const USAGE = `Yeti is a lightweight edge gateway for LLMs: one OpenAI-compatible address for any model.
 
 Usage:
   yeti --model <name> [options]
@@ -18,6 +18,7 @@ Options:
   --url <url>     Use another OpenAI-compatible server (one model only)
   --host <host>   Address to listen on (default 127.0.0.1). Other machines need YETI_KEY to be set.
   --port <port>   Port to listen on (default 8080)
+  --chat          Also serve a page at /chat to test your models in the browser
   --help          Show this help
   --version       Show the version
 
@@ -43,6 +44,7 @@ function parseFlags(argv: string[]) {
         url: { type: "string" },
         host: { type: "string", default: "127.0.0.1" },
         port: { type: "string", default: "8080" },
+        chat: { type: "boolean" },
         help: { type: "boolean" },
         version: { type: "boolean" },
       },
@@ -99,5 +101,5 @@ export function parseCli(argv: string[], env: Env): "help" | "version" | Gateway
   if (!key && !isLoopback(host)) {
     throw new Error(`Set YETI_KEY to listen on '${host}', so that only your apps can use Yeti`);
   }
-  return { models, host, port, key };
+  return { models, host, port, key, chat: flags.chat };
 }

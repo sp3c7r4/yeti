@@ -19,16 +19,17 @@ These override the spec.
 - **Bun is the default engine**, and Node stays supported as a way back. Yeti ships as one small program built with Bun.
 - Yeti is **open source under Apache-2.0**.
 - Yeti will have a **built-in web UI**, but **not** in v0.1. The spec lists UI as a v1 non-goal; this replaces that.
+- The web UI starts with a **chat page for testing models**, served at `/chat` only with `yeti --chat`.
+- Yeti's short description is about being an **edge LLM gateway**: "Lightweight edge gateway for LLMs".
 
 ## Suggested, not yet agreed
 
-- Web UI: static files served by the same Hono server and port, API key required. First scope: model status and a test
-  chat box. Logs, metrics and config editing later. Add after v0.2.
+- Web UI: static files served by the same Hono server and port, API key required. Model status comes next. Logs, metrics and config editing later. Add after v0.2.
 
 ## Open questions
 
 - Should Yeti refuse to start without API keys? The handoff code silently turns auth off.
-- Which version gets the web UI?
+- Which version gets the rest of the web UI?
 - Hot reload: file watch or explicit `yeti reload`?
 - Plugin model: middleware hooks or separate packages?
 - Model downloads (Hugging Face): built in or out of scope?

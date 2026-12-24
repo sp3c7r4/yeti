@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request, STATUS_CODES, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -194,6 +195,26 @@ test("lists models and reports health", async () => {
   const health = await fetch(`${url}/health`);
   expect(health.status).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
+});
+
+test("serves the chat page only when asked, and it can run only its own script", async () => {
+  const off = await gateway("http://127.0.0.1:1/v1");
+  expect((await fetch(`${off.url}/chat`)).status).toBe(404);
+
+  const { url } = await gateway("http://127.0.0.1:1/v1", { chat: true, key: "fake-gateway-key" });
+  const res = await fetch(`${url}/chat`);
+  const html = await res.text();
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+  expect(html).not.toContain("fake-gateway-key");
+  const inline = (tag: string) => html.match(new RegExp(`(?<=<${tag}>)[^]*(?=</${tag}>)`))![0];
+  const hash = (tag: string) => `'sha256-${createHash("sha256").update(inline(tag)).digest("base64")}'`;
+  expect(res.headers.get("content-security-policy")).toBe(
+    `default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self'; ` +
+      "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  );
+  expect(() => new Function(inline("script"))).not.toThrow();
+  expect((await fetch(`${url}/v1/models`)).status).toBe(401);
 });
 
 test("requires the gateway key on every /v1 route", async () => {

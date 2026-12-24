@@ -1,6 +1,6 @@
 # Yeti
 
-One command that gives your apps a single, OpenAI-compatible address for any AI model.
+A lightweight edge gateway for LLMs. One command gives your apps a single, OpenAI-compatible address for any AI model.
 
 > **Status: early.** The CLI gateway works from source. It is not published to npm yet.
 
@@ -69,6 +69,17 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 
 Add `"stream": true` to stream the reply. Press Ctrl+C to stop Yeti.
 
+### Test in the browser
+
+Add `--chat` and open the `/chat` address that Yeti prints:
+
+```bash
+yeti --model ollama/llama3.1 --chat
+```
+
+Pick a model, send a message, and see how long the reply took. If `YETI_KEY` is set, the page asks for it. Chats are
+gone when you close or reload the page.
+
 ### Options
 
 | Option | What it does |
@@ -77,6 +88,7 @@ Add `"stream": true` to stream the reply. Press Ctrl+C to stop Yeti.
 | `--url <url>` | Use another OpenAI-compatible server (one model only) |
 | `--host <host>` | Address to listen on (default `127.0.0.1`) |
 | `--port <port>` | Port to listen on (default `8080`) |
+| `--chat` | Also serve a page at `/chat` to test your models in the browser |
 | `--help`, `--version` | Show help or the version |
 
 ### Keys

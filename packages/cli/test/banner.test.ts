@@ -12,6 +12,11 @@ test("shows the logo beside the address, models and access", () => {
   expect(Math.max(...plain(screen).split("\n").map((line) => line.length))).toBeLessThanOrEqual(100);
 });
 
+test("shows the chat address only when it is on", () => {
+  expect(plain(banner(info, 100, true))).not.toContain("Chat");
+  expect(plain(banner({ ...info, chat: "http://127.0.0.1:8080/chat" }, 100, true))).toContain("http://127.0.0.1:8080/chat");
+});
+
 test("leaves out the logo when it does not fit", () => {
   const screen = plain(banner(info, 50, true));
   expect(screen).not.toContain(LOGO);
