@@ -2,11 +2,10 @@
 
 ## In Progress
 
-None.
+- `easy-install`: ready-made programs for x64 and ARM64, and an install command.
 
 ## Backlog
 
-- Publish ready-made programs for x64 and ARM.
 - Proxy support for remote providers.
 - Check the gateway against the real OpenAI API.
 - Anthropic provider.
