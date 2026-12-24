@@ -16,6 +16,7 @@ These override the spec.
 - The **MVP is a CLI gateway like LiteLLM's**: `yeti --model ollama/llama3.1` starts it, with no config file. YAML config
   comes later. Its spec is `openspec/changes/cli-gateway/`.
 - **Yeti running models itself is a later update**, after the CLI gateway.
+- **Bun is the default engine**, and Node stays supported as a way back. Yeti ships as one small program built with Bun.
 - Yeti is **open source under Apache-2.0**.
 - Yeti will have a **built-in web UI**, but **not** in v0.1. The spec lists UI as a v1 non-goal; this replaces that.
 

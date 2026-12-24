@@ -3,7 +3,7 @@
 How to work in this repo. Decisions and open questions live in `CLAUDE.md`, the design in `docs/spec-v2.1.md`.
 
 One repo, one pnpm workspace, with `packages/core` (`@yeti/core`, the gateway) and `packages/cli` (`@yeti/cli`, the `yeti`
-command).
+command). Bun is the default engine, pinned in `package.json`. Node must keep working, so use only APIs that both have.
 
 ## Source of truth
 
@@ -75,8 +75,8 @@ say which. Paste results into a "## Validation" section at the end of `tasks.md`
 
 1. Type check: `pnpm typecheck`. It builds first, because `cli` reads the types `core` emits.
 2. Lint the touched files. No linter is chosen yet: say this step was skipped until one is.
-3. Full tests, once: `pnpm test`. Report real counts, including failures that existed before.
-4. Build: `pnpm build`.
+3. Full tests, once: `pnpm test` (Bun), `pnpm test:node`, and `pnpm test:bin` for the single-file program. Report real counts, including failures that existed before.
+4. Build: `pnpm build:bin`. Report the size if it changed.
 5. Run the built CLI against a real config and call each changed endpoint with `curl`. Include one failure case. Record
    the command and the output.
 6. If the change starts processes, stop Yeti with SIGINT and with SIGTERM and show that no child survives.

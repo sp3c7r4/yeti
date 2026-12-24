@@ -17,18 +17,22 @@ your app  ->  Yeti  ->  Ollama (on your machine)
 
 ## Install
 
-You need Linux (or WSL), Node.js 22.12 or newer, and [pnpm](https://pnpm.io/installation).
+Yeti runs on Linux (or WSL) as one program. To build it you need Node.js 22.12 or newer and
+[pnpm](https://pnpm.io/installation) 12. The build downloads its own copy of [Bun](https://bun.com).
 
 ```bash
 git clone https://github.com/sp3c7r4/yeti.git
 cd yeti
 pnpm install
-pnpm build
-pnpm add -g ./packages/cli
+pnpm build:bin
+install -Dm755 dist/yeti ~/.local/bin/yeti
 ```
 
-If the last command says the global folder is not set up, run `pnpm setup`, open a new terminal and try again. Keep the
-cloned folder, because the installed command uses it.
+If the terminal cannot find `yeti`, add `~/.local/bin` to your `PATH`. The program is about 45 MB and needs nothing else
+installed, so you can delete the cloned folder. It also runs on other machines with the same type of processor and a
+glibc-based Linux, such as Debian, Ubuntu or Fedora, but not Alpine.
+
+Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 
 ## Usage
 
@@ -103,8 +107,13 @@ The order of the later steps may change.
 ```bash
 pnpm build
 pnpm typecheck
-pnpm test
+pnpm test        # on Bun, the default engine
+pnpm test:node   # on Node
+pnpm test:bin    # builds the program and tests it
 ```
+
+`loadtest/` compares engines under load. It needs [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) and 8 CPU
+cores: run `pnpm build:bin && node loadtest/run.mjs`.
 
 The tests need no internet, API key or model. The gateway is in `packages/core` and the command is in `packages/cli`.
 
