@@ -24,9 +24,13 @@ Yeti runs on Linux (or WSL) as one program. To build it you need Node.js 22.12 o
 git clone https://github.com/sp3c7r4/yeti.git
 cd yeti
 pnpm install
-pnpm build:bin
-install -Dm755 dist/yeti ~/.local/bin/yeti
+pnpm install:yeti
 ```
+
+Run `pnpm install:yeti` again after an update. It replaces the installed version.
+
+On WSL, `command -v pnpm` must not print a path under `/mnt/c`. If it does, that is the Windows version, which breaks
+the install. Run `npm install -g pnpm` inside WSL, then open a new terminal.
 
 If the terminal cannot find `yeti`, add `~/.local/bin` to your `PATH`. The program is about 45 MB and needs nothing else
 installed, so you can delete the cloned folder. It also runs on other machines with the same type of processor and a

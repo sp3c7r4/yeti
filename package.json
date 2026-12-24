@@ -12,7 +12,8 @@
     "test": "pnpm build && pnpm -r test",
     "test:node": "pnpm build && pnpm -r test:node",
     "test:bin": "pnpm build:bin && YETI_BIN=$PWD/dist/yeti pnpm --filter @yeti/cli test",
-    "build:bin": "pnpm build && bun compile --trim --no-compile-function-source --disallow-code-generation-from-strings packages/cli/dist/index.js --outfile dist/yeti"
+    "build:bin": "pnpm build && bun compile --trim --no-compile-function-source --disallow-code-generation-from-strings packages/cli/dist/index.js --outfile dist/yeti",
+    "install:yeti": "pnpm build:bin && install -Dm755 dist/yeti \"$HOME/.local/bin/yeti\" && echo \"Installed $(dist/yeti --version) to ~/.local/bin/yeti\" && { command -v yeti >/dev/null || echo \"Open a new terminal. If yeti is still not found, add ~/.local/bin to your PATH.\"; }"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

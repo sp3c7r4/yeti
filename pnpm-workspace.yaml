@@ -1,2 +1,4 @@
 packages:
   - "packages/*"
+# The Windows pnpm, run inside WSL, would otherwise delete node_modules before it runs a script.
+verifyDepsBeforeRun: false
