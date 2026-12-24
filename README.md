@@ -51,16 +51,12 @@ your apps ──>│  Yeti  │──>   OpenAI, in the cloud
 
 ## Quick start
 
-You need Linux or WSL, Node.js 22.12 or newer, [pnpm](https://pnpm.io/installation) 12, and
-[Ollama](https://ollama.com) for a local model.
+You need Linux or WSL, and [Ollama](https://ollama.com) for a local model.
 
-**1. Install Yeti**
+**1. Install Yeti** (about 20 MB to download)
 
 ```bash
-git clone https://github.com/sp3c7r4/yeti.git
-cd yeti
-pnpm install
-pnpm install:yeti
+curl -fsSL https://raw.githubusercontent.com/sp3c7r4/yeti/main/install.sh | sh
 ```
 
 **2. Get a small model** (about 400 MB)
@@ -78,15 +74,15 @@ yeti --model ollama/qwen2.5:0.5b --chat
 Open http://127.0.0.1:8080/chat and say hello.
 
 <details>
-<summary><b>Install problems, updates and other machines</b></summary>
+<summary><b>Updates, install problems and supported machines</b></summary>
 
-- **The terminal cannot find `yeti`:** add `~/.local/bin` to your `PATH`.
-- **The install breaks on WSL:** `command -v pnpm` must not print a path under `/mnt/c`. If it does, that is the Windows
-  version. Run `npm install -g pnpm` inside WSL, then open a new terminal.
-- **Update:** run `git pull`, `pnpm install` and `pnpm install:yeti` again. It replaces the installed version.
-- **Other machines:** you can copy the program to any machine with the same type of processor and a glibc-based Linux,
-  such as Debian, Ubuntu or Fedora, but not Alpine. It does not need the cloned folder.
-- **The build** downloads its own copy of [Bun](https://bun.com), the engine Yeti runs on.
+- **What it does:** the [script](install.sh) downloads the latest [release](https://github.com/sp3c7r4/yeti/releases),
+  checks it, and puts one program at `~/.local/bin/yeti`. It does not need root.
+- **Update:** run the same command again.
+- **Remove:** delete `~/.local/bin/yeti`.
+- **The terminal cannot find `yeti`:** open a new terminal. If that does not help, add `~/.local/bin` to your `PATH`.
+- **Supported machines:** 64-bit x64 or ARM, on a glibc-based Linux such as Debian, Ubuntu or Fedora, but not Alpine.
+  The ARM version is tested on an ARM server, but not yet on a real Raspberry Pi.
 
 </details>
 
@@ -201,7 +197,7 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 
 - [x] **CLI gateway:** Ollama, OpenAI and OpenAI-compatible servers, with streaming
 - [x] **Chat page:** test models in the browser
-- [ ] **Easy install:** ready-made programs for x64 and ARM, including Raspberry Pi
+- [x] **Easy install:** ready-made programs for x64 and ARM
 - [ ] **More control:** Anthropic support and a YAML config file
 - [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [ ] **Production features:** fallback between models, usage limits, metrics and a full web UI
@@ -217,6 +213,21 @@ Ideas and bug reports are welcome. The design is still moving, so please
 
 <details>
 <summary><b>Build and test it yourself</b></summary>
+
+You need Node.js 22.12 or newer and [pnpm](https://pnpm.io/installation) 12. The build downloads its own copy of
+[Bun](https://bun.com), the engine Yeti runs on.
+
+```bash
+git clone https://github.com/sp3c7r4/yeti.git
+cd yeti
+pnpm install
+pnpm install:yeti   # builds Yeti and installs it to ~/.local/bin/yeti
+```
+
+On WSL, `command -v pnpm` must not print a path under `/mnt/c`. If it does, that is the Windows version. Run
+`npm install -g pnpm` inside WSL, then open a new terminal.
+
+To check a change:
 
 ```bash
 pnpm build
