@@ -1,24 +1,60 @@
-# Yeti
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Yeti logo" width="220">
+</p>
 
-A lightweight edge gateway for LLMs. One command gives your apps a single, OpenAI-compatible address for any AI model.
+<h1 align="center">Yeti</h1>
 
-> **Status: early.** The CLI gateway works from source. It is not published to npm yet.
+<p align="center">
+  <b>Lightweight edge gateway for LLMs.</b><br>
+  One command. One address. Local and cloud models behind the same OpenAI-compatible API.
+</p>
 
-## Why
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-005fff?style=flat-square" alt="License: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/API-OpenAI--compatible-0087ff?style=flat-square" alt="OpenAI-compatible API">
+  <img src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20WSL-00afff?style=flat-square" alt="Runs on Linux and WSL">
+  <img src="https://img.shields.io/badge/status-early-lightgrey?style=flat-square" alt="Status: early">
+</p>
 
-Every AI provider has its own URL, key and setup, and running your own models needs yet another tool. Yeti sits in
-between: your apps talk to Yeti, and Yeti sends each request to the right model.
+<p align="center">
+  <a href="#quick-start">Quick start</a> |
+  <a href="#connect-your-app">Connect your app</a> |
+  <a href="#chat-page">Chat page</a> |
+  <a href="#reference">Reference</a> |
+  <a href="#roadmap">Roadmap</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/terminal.png" alt="Yeti running in a terminal, showing its address, chat page, model and access" width="680">
+</p>
+
+## Why Yeti
+
+Your laptop runs one model. The cloud runs another. Each has its own address, its own key and its own setup, and every
+app you write has to know about all of them.
+
+Yeti stands in the middle, so your apps only need to know Yeti:
 
 ```
-your app  ->  Yeti  ->  Ollama (on your machine)
-                    ->  OpenAI (in the cloud)
-                    ->  any OpenAI-compatible server
+             ┌────────┐      Ollama, on your machine
+your apps ──>│  Yeti  │──>   OpenAI, in the cloud
+             └────────┘      any OpenAI-compatible server
 ```
 
-## Install
+- **Nothing to configure.** Name a model and it runs. There is no config file, database or account.
+- **Switch models, keep your code.** Going from local to cloud means changing one model name.
+- **Small.** One 45 MB program with nothing else to install.
+- **Out of the way.** With 1,000 replies streaming at once, the first text took 102 ms through Yeti and 101 ms without
+  it, using about 80 MB of memory. [See the test](openspec/changes/bun-engine/tasks.md).
+- **Private by default.** Yeti listens only on your own machine, and refuses to open to a network without a key. It
+  never logs your prompts, replies or keys.
 
-Yeti runs on Linux (or WSL) as one program. To build it you need Node.js 22.12 or newer and
-[pnpm](https://pnpm.io/installation) 12. The build downloads its own copy of [Bun](https://bun.com).
+## Quick start
+
+You need Linux or WSL, Node.js 22.12 or newer, [pnpm](https://pnpm.io/installation) 12, and
+[Ollama](https://ollama.com) for a local model.
+
+**1. Install Yeti**
 
 ```bash
 git clone https://github.com/sp3c7r4/yeti.git
@@ -27,60 +63,101 @@ pnpm install
 pnpm install:yeti
 ```
 
-Run `pnpm install:yeti` again after an update. It replaces the installed version.
-
-On WSL, `command -v pnpm` must not print a path under `/mnt/c`. If it does, that is the Windows version, which breaks
-the install. Run `npm install -g pnpm` inside WSL, then open a new terminal.
-
-If the terminal cannot find `yeti`, add `~/.local/bin` to your `PATH`. The program is about 45 MB and needs nothing else
-installed, so you can delete the cloned folder. It also runs on other machines with the same type of processor and a
-glibc-based Linux, such as Debian, Ubuntu or Fedora, but not Alpine.
-
-Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
-
-## Usage
-
-Start a gateway for a local model, with no config file:
+**2. Get a small model** (about 400 MB)
 
 ```bash
-yeti --model ollama/llama3.1
+ollama pull qwen2.5:0.5b
 ```
 
-Serve several models from one address:
+**3. Start it**
 
 ```bash
-export OPENAI_API_KEY=your-key
-yeti --model ollama/llama3.1 --model openai/gpt-4o-mini
+yeti --model ollama/qwen2.5:0.5b --chat
 ```
 
-Use any other OpenAI-compatible server, such as vLLM or `llama-server`:
+Open http://127.0.0.1:8080/chat and say hello.
 
-```bash
-yeti --model my-model --url http://127.0.0.1:8081
+<details>
+<summary><b>Install problems, updates and other machines</b></summary>
+
+- **The terminal cannot find `yeti`:** add `~/.local/bin` to your `PATH`.
+- **The install breaks on WSL:** `command -v pnpm` must not print a path under `/mnt/c`. If it does, that is the Windows
+  version. Run `npm install -g pnpm` inside WSL, then open a new terminal.
+- **Update:** run `git pull`, `pnpm install` and `pnpm install:yeti` again. It replaces the installed version.
+- **Other machines:** you can copy the program to any machine with the same type of processor and a glibc-based Linux,
+  such as Debian, Ubuntu or Fedora, but not Alpine. It does not need the cloned folder.
+- **The build** downloads its own copy of [Bun](https://bun.com), the engine Yeti runs on.
+
+</details>
+
+## Connect your app
+
+If your app can use OpenAI, it can use Yeti. Change the address and the model name:
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://127.0.0.1:8080/v1",
+  apiKey: "unused", // or your YETI_KEY, if you set one
+});
+
+const reply = await client.chat.completions.create({
+  model: "ollama/qwen2.5:0.5b",
+  messages: [{ role: "user", content: "Hello" }],
+});
+
+console.log(reply.choices[0].message.content);
 ```
 
-Then call it like the OpenAI API:
+Or use `curl`:
 
 ```bash
 curl http://127.0.0.1:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "ollama/llama3.1", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "ollama/qwen2.5:0.5b", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
-Add `"stream": true` to stream the reply. Press Ctrl+C to stop Yeti.
+Add `"stream": true` to get the reply as it is written.
 
-### Test in the browser
+## Pick your models
 
-Add `--chat` and open the `/chat` address that Yeti prints:
+| Where the model runs | Start Yeti with |
+| --- | --- |
+| Ollama | `yeti --model ollama/llama3.1` |
+| OpenAI | `yeti --model openai/gpt-4o-mini` (set `OPENAI_API_KEY` first) |
+| vLLM, `llama-server` or any OpenAI-compatible server | `yeti --model my-model --url http://127.0.0.1:8081` |
+| Local and cloud together | `yeti --model ollama/llama3.1 --model openai/gpt-4o-mini` |
+
+Anthropic is next on the list.
+
+## Chat page
+
+Add `--chat` to try your models in the browser. Pick one, send a message, and see how quickly it answers.
+
+<p align="center">
+  <img src="docs/assets/chat.png" alt="The Yeti chat page with two questions, their replies and how long each one took" width="720">
+</p>
+
+The page is off unless you ask for it. If you set `YETI_KEY`, the page asks for it. Chats and the key are gone when you
+close or reload the page.
+
+## Share it on your network
+
+Choose a key, then let other machines in:
 
 ```bash
-yeti --model ollama/llama3.1 --chat
+export YETI_KEY=change-me-please
+yeti --model ollama/llama3.1 --host 0.0.0.0
 ```
 
-Pick a model, send a message, and see how long the reply took. If `YETI_KEY` is set, the page asks for it. Chats are
-gone when you close or reload the page.
+Apps send the key as a Bearer token, which OpenAI libraries do when you set `apiKey`. Yeti does not use HTTPS itself, so
+put a reverse proxy in front of it on a network you do not trust.
 
-### Options
+## Reference
+
+<details>
+<summary><b>Options</b></summary>
 
 | Option | What it does |
 | --- | --- |
@@ -91,7 +168,10 @@ gone when you close or reload the page.
 | `--chat` | Also serve a page at `/chat` to test your models in the browser |
 | `--help`, `--version` | Show help or the version |
 
-### Keys
+</details>
+
+<details>
+<summary><b>Keys</b></summary>
 
 Keys are read from environment variables, so they do not show up in the process list.
 
@@ -101,24 +181,42 @@ Keys are read from environment variables, so they do not show up in the process 
 | `YETI_KEY` | A key you choose. When set, apps must send it as a Bearer token. |
 | `YETI_UPSTREAM_KEY` | The key for the `--url` server, if it needs one |
 
-Yeti listens only on your own machine by default, and refuses to open to a network unless `YETI_KEY` is set. It does not
-use HTTPS itself, so put a reverse proxy in front of it on a network you do not trust.
+</details>
 
-### Endpoints
+<details>
+<summary><b>Endpoints</b></summary>
 
-`POST /v1/chat/completions`, `GET /v1/models` and `GET /health`.
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/chat/completions` | Chat, with or without streaming |
+| `GET /v1/models` | List your models |
+| `GET /health` | Check that Yeti is running |
+| `GET /chat` | The chat page, with `--chat` |
+
+Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
+
+</details>
 
 ## Roadmap
 
-1. **CLI gateway (working now):** Ollama, OpenAI and OpenAI-compatible servers, with streaming.
-2. **More control:** a YAML config file and Anthropic support.
-3. **Running models:** give Yeti a model file, and it starts and supervises the model through llama.cpp.
-4. **Production features:** fallback between models, usage limits, metrics and a web UI.
-5. **Long term:** embeddings, team access, and several Yeti machines sharing the work.
+- [x] **CLI gateway:** Ollama, OpenAI and OpenAI-compatible servers, with streaming
+- [x] **Chat page:** test models in the browser
+- [ ] **Easy install:** ready-made programs for x64 and ARM, including Raspberry Pi
+- [ ] **More control:** Anthropic support and a YAML config file
+- [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
+- [ ] **Production features:** fallback between models, usage limits, metrics and a full web UI
+- [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
-The order of the later steps may change.
+Yeti is young, and the order may change. It is tested with real Ollama models, but not yet against the real OpenAI
+service.
 
-## Development
+## Contributing
+
+Ideas and bug reports are welcome. The design is still moving, so please
+[open an issue](https://github.com/sp3c7r4/yeti/issues) before writing code.
+
+<details>
+<summary><b>Build and test it yourself</b></summary>
 
 ```bash
 pnpm build
@@ -128,20 +226,15 @@ pnpm test:node   # on Node
 pnpm test:bin    # builds the program and tests it
 ```
 
+The tests need no internet, API key or model. The gateway is in `packages/core` and the command is in `packages/cli`.
+
 `loadtest/` compares engines under load. It needs [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) and 8 CPU
 cores: run `pnpm build:bin && node loadtest/run.mjs`.
 
-The tests need no internet, API key or model. The gateway is in `packages/core` and the command is in `packages/cli`.
+Read more: [full design](docs/spec-v2.1.md), [first version spec](openspec/changes/cli-gateway/proposal.md) and
+[how we work in this repo](AGENTS.md).
 
-## Project documents
-
-- [First version spec](openspec/changes/cli-gateway/proposal.md)
-- [Full design](docs/spec-v2.1.md)
-- [How we work in this repo](AGENTS.md)
-
-## Contributing
-
-The design is still moving, so please open an issue before writing code. Feedback on the specs is welcome.
+</details>
 
 ## License
 
