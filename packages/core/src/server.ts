@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createAdaptorServer, type HttpBindings } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { CHAT_HEADERS, CHAT_PAGE } from "./chat.js";
 import { sendChat, type Target } from "./provider.js";
 
 export interface GatewayOptions {
@@ -15,6 +16,8 @@ export interface GatewayOptions {
   port: number;
   /** When set, every /v1 request needs it as a Bearer token. */
   key?: string;
+  /** Serves the chat page at /chat. */
+  chat?: boolean;
   log?: (line: string) => void;
 }
 
@@ -63,7 +66,7 @@ function relay(source: ReadableStream<Uint8Array>, onBreak: () => void): Readabl
   );
 }
 
-function createApp({ models, key, log }: GatewayOptions) {
+function createApp({ models, key, chat, log }: GatewayOptions) {
   const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string } }>();
   const keyHash = key ? sha256(key) : undefined;
 
@@ -71,6 +74,7 @@ function createApp({ models, key, log }: GatewayOptions) {
   app.notFound((c) => fail(c, 404, "not_found", `No route for ${c.req.method} ${c.req.path}`));
 
   app.get("/health", (c) => c.json({ status: "ok" }));
+  if (chat) app.get("/chat", (c) => c.html(CHAT_PAGE, 200, CHAT_HEADERS));
 
   app.use("/v1/chat/completions", async (c, next) => {
     const { outgoing } = c.env;

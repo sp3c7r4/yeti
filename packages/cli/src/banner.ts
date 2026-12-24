@@ -12,7 +12,7 @@ const LOGO = [
 /** Light to deep blue, from the 256-color palette. */
 const BLUES = [45, 39, 33, 27];
 const TITLE = "Y E T I";
-const TAGLINE = "One address for any AI model";
+const TAGLINE = "Lightweight edge gateway for LLMs";
 const LOGO_WIDTH = Math.max(...LOGO.map((line) => line.length)) + 4;
 
 export interface BannerInfo {
@@ -20,9 +20,10 @@ export interface BannerInfo {
   url: string;
   models: string[];
   access: string;
+  chat?: string;
 }
 
-export function banner({ version, url, models, access }: BannerInfo, columns: number, color: boolean): string {
+export function banner({ version, url, models, access, chat }: BannerInfo, columns: number, color: boolean): string {
   const paint = (code: string, text: string) => (color && text ? `\x1b[${code}m${text}\x1b[0m` : text);
   const blue = (text: string, row: number, rows: number) => paint(`38;5;${BLUES[Math.floor((row / rows) * BLUES.length)]}`, text);
 
@@ -37,6 +38,7 @@ export function banner({ version, url, models, access }: BannerInfo, columns: nu
     [TAGLINE, TAGLINE],
     ["", ""],
     field("Address", url, "1;4"),
+    ...(chat ? [field("Chat", chat, "1;4")] : []),
     ...models.map((model, index) => field(index ? "" : models.length > 1 ? "Models" : "Model", model, "38;5;45")),
     field("Access", access, "0"),
     ["", ""],

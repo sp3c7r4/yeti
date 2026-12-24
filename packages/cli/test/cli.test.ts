@@ -157,3 +157,14 @@ test("ignores .env and bunfig.toml in the current folder", async () => {
   expect((await fetch(`${await run.url()}/models`)).status).toBe(200);
   expect(existsSync(join(folder, "ran"))).toBe(false);
 });
+
+test("serves the chat page and prints its address", async () => {
+  const run = yeti(["--model", "ollama/a", "--port", "0", "--chat"]);
+  const chat = (await run.url()).replace("/v1", "/chat");
+  await vi.waitFor(() => expect(run.out.stdout).toContain(`Chat: ${chat}\n`));
+  expect(await (await fetch(chat)).text()).toContain("<title>Yeti chat</title>");
+
+  const off = yeti(["--model", "ollama/a", "--port", "0"]);
+  await off.url();
+  expect(off.out.stdout).not.toContain("Chat");
+});
