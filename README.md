@@ -72,4 +72,4 @@ The design is still moving, so please open an issue before writing code. Feedbac
 
 ## License
 
-Not chosen yet. The project is intended to be open source, and a license will be added before the first release.
+[Apache License 2.0](LICENSE)

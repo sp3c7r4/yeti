@@ -16,6 +16,7 @@ These override the spec.
 - The **MVP is a CLI gateway like LiteLLM's**: `yeti --model ollama/llama3.1` starts it, with no config file. YAML config
   comes later. Its spec is `openspec/changes/cli-gateway/`.
 - **Yeti running models itself is a later update**, after the CLI gateway.
+- Yeti is **open source under Apache-2.0**.
 - Yeti will have a **built-in web UI**, but **not** in v0.1. The spec lists UI as a v1 non-goal; this replaces that.
 
 ## Suggested, not yet agreed
@@ -31,4 +32,3 @@ These override the spec.
 - Plugin model: middleware hooks or separate packages?
 - Model downloads (Hugging Face): built in or out of scope?
 - Mesh discovery: static, mDNS or gossip?
-- License: MIT or Apache-2.0 (leaning Apache-2.0 for the patent grant).

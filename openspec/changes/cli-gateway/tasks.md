@@ -2,7 +2,8 @@
 
 ## 1. Workspace
 
-- [ ] 1.1 [root] Create the pnpm workspace, both packages, TypeScript config and `.gitignore`. Verify: `pnpm build` and
+- [ ] 1.1 [root] Create the pnpm workspace, both packages, TypeScript config, with `"license": "Apache-2.0"` in each
+  `package.json`. Verify: `pnpm build` and
   `pnpm test` pass with one trivial test, which 2.1 replaces.
 
 ## 2. Core
