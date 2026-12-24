@@ -21,3 +21,4 @@ None.
 | --- | --- | --- |
 | 2026-12-24 | `cli-gateway`: the `yeti` command | tests, review, real Ollama model through the `openai` library |
 | 2026-12-24 | `bun-engine`: Bun by default, one 45 MB program | tests on Bun, Node and the program, load test, review |
+| 2026-12-24 | `cli-banner`: startup screen with the Yeti logo | tests, real terminal session |

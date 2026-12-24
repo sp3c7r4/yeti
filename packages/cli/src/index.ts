@@ -1,15 +1,18 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
-import { startGateway } from "@yeti/core";
+import { isLoopback, startGateway } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
+import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
+
+function readVersion(): string {
+  return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+}
 
 async function main() {
   const options = parseCli(process.argv.slice(2), process.env);
   if (options === "help") return console.log(USAGE);
-  if (options === "version") {
-    return console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
-  }
+  if (options === "version") return console.log(readVersion());
 
   liftRequestLimit();
 
@@ -29,7 +32,14 @@ async function main() {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 
-  console.log(`Yeti is running at http://${host}:${gateway.port}/v1\nModels: ${[...options.models.keys()].join(", ")}`);
+  const url = `http://${host}:${gateway.port}/v1`;
+  const models = [...options.models.keys()];
+  if (!process.stdout.isTTY || process.env.TERM === "dumb") {
+    return console.log(`Yeti is running at ${url}\nModels: ${models.join(", ")}`);
+  }
+  const reach = isLoopback(options.host) ? "This machine" : "Your network";
+  const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
+  console.log(banner({ version: readVersion(), url, models, access }, process.stdout.columns, !process.env.NO_COLOR));
 }
 
 main().catch((error: Error) => {
