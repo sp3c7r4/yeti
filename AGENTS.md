@@ -2,8 +2,8 @@
 
 How to work in this repo. Decisions and open questions live in `CLAUDE.md`, the design in `docs/spec-v2.1.md`.
 
-One repo, one pnpm workspace, starting with `packages/core` and `packages/cli`. No code exists yet, so
-paths and commands marked *(planned)* start to apply when the first task creates them. Remove the mark in that task.
+One repo, one pnpm workspace, with `packages/core` (`@yeti/core`, the gateway) and `packages/cli` (`@yeti/cli`, the `yeti`
+command).
 
 ## Source of truth
 
@@ -16,9 +16,9 @@ In order of authority:
 `docs/reference/` is background: the superseded v0.1 spec, and untested handoff code to start v0.1 and v0.2 from. Read
 the known problems at the top of a handoff file before using it.
 
-- `openspec/changes/<change-name>/` *(planned)*: the only home for specs and plans. Read the changes near your area
+- `openspec/changes/<change-name>/`: the only home for specs and plans. Read the changes near your area
   first. Finished ones are in `openspec/changes/archive/`.
-- `docs/ROADMAP.md` *(planned)*: the only status board (Done, In Progress, Backlog).
+- `docs/ROADMAP.md`: the only status board (Done, In Progress, Backlog).
 
 "Suggested, not yet agreed" and "Open questions" in `CLAUDE.md` are not decisions. If a task depends on one, ask. When
 I answer, move it to "Decisions made by the user" in the same task. If two sources conflict in a way this order does not
@@ -73,10 +73,10 @@ Done when `openspec validate <change-name> --strict` passes and you have pasted 
 Run from the repo root, chained with `&&`, printing each step's name and duration. If a step passes 3 minutes, stop and
 say which. Paste results into a "## Validation" section at the end of `tasks.md`.
 
-1. Type check: `pnpm -r exec tsc --noEmit` *(planned)*.
+1. Type check: `pnpm typecheck`. It builds first, because `cli` reads the types `core` emits.
 2. Lint the touched files. No linter is chosen yet: say this step was skipped until one is.
-3. Full tests, once: `pnpm test` *(planned)*. Report real counts, including failures that existed before.
-4. Build: `pnpm build` *(planned)*.
+3. Full tests, once: `pnpm test`. Report real counts, including failures that existed before.
+4. Build: `pnpm build`.
 5. Run the built CLI against a real config and call each changed endpoint with `curl`. Include one failure case. Record
    the command and the output.
 6. If the change starts processes, stop Yeti with SIGINT and with SIGTERM and show that no child survives.

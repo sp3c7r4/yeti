@@ -3,7 +3,7 @@
 How to work in this repo (pipeline, hard rules, conventions): @AGENTS.md
 
 Yeti is a config-first server for AI models: one YAML file, one command, an OpenAI-compatible API. It runs local models
-(like Ollama) and routes to remote ones (like LiteLLM). No code exists yet.
+(like Ollama) and routes to remote ones (like LiteLLM). The CLI gateway is the only part built so far.
 
 **Read `docs/spec-v2.1.md` before any design or code work.** It holds the architecture principles, stack, config, API and
 roadmap.

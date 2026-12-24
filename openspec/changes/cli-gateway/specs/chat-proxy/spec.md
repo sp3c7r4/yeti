@@ -16,6 +16,10 @@ model name, from the gateway name to the provider name, and SHALL return the pro
 - **WHEN** the provider answers with an error such as 429
 - **THEN** the client receives the same status and body
 
+#### Scenario: Provider redirect
+- **WHEN** the provider answers with a redirect
+- **THEN** the client receives that status, and the request is not sent to the new address
+
 ### Requirement: Stream responses
 The gateway SHALL pass on streamed output as it arrives, and SHALL cancel the provider request when the client
 disconnects.

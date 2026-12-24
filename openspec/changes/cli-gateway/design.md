@@ -32,7 +32,8 @@ There is no code yet. The untested handoff code in `docs/reference/v0.1-source.m
 | `GET /health` | never | 200 |
 
 Differences from OpenAI: the `model` field in a response is the provider's name (`llama3.1`), because the body is passed
-through.
+through. Whole numbers above 2^53 lose precision, because the request is parsed to change the model name. An unexpected
+fault inside Yeti returns 500.
 
 ## CLI
 

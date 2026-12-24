@@ -38,6 +38,10 @@ without a stack trace.
 - **WHEN** the user passes `openai/gpt-4o-mini` and `OPENAI_API_KEY` is not set
 - **THEN** it exits with code 1 and names `OPENAI_API_KEY`
 
+#### Scenario: Unusable key
+- **WHEN** a key variable contains spaces or non-ASCII characters
+- **THEN** it exits with code 1 and names the variable, not its value
+
 #### Scenario: Port in use
 - **WHEN** another program is using the port
 - **THEN** it exits with code 1, names the port and suggests `--port`
@@ -50,7 +54,8 @@ The CLI SHALL support `--help` and `--version`, and SHALL show the help when run
 - **THEN** it prints usage with examples and exits with code 0
 
 ### Requirement: Clean stop
-The CLI SHALL stop within 2 seconds of SIGINT or SIGTERM and exit with code 0, even during a streamed response.
+The CLI SHALL stop within 2 seconds of SIGINT or SIGTERM and exit with code 0, even during a streamed response or when the
+signal is repeated.
 
 #### Scenario: Ctrl+C during a stream
 - **WHEN** the user presses Ctrl+C while a response is streaming
