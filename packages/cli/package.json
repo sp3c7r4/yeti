@@ -1,0 +1,15 @@
+{
+  "name": "@yeti/cli",
+  "version": "0.1.0",
+  "description": "The yeti command",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "yeti": "dist/index.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": { "@yeti/core": "workspace:*" }
+}
