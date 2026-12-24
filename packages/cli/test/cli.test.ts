@@ -1,16 +1,26 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+/* @info - YETI_BIN tests the single-file program. Otherwise the engine running the tests runs the command, and Bun gets
+ * the flags from the command's own first line. */
+const flags = readFileSync(bin, "utf8").match(/^#!\/usr\/bin\/env -S bun (.*)\n/)![1]!.split(" ");
+const onBun = Boolean(process.env.YETI_BIN ?? process.versions.bun);
+const command = process.env.YETI_BIN
+  ? [process.env.YETI_BIN]
+  : [process.execPath, ...(process.versions.bun ? flags : []), bin];
 const cleanups: (() => unknown)[] = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
-function yeti(args: string[], env = {}) {
-  const child = spawn(process.execPath, [bin, ...args], { env: { PATH: process.env.PATH, ...env } });
+function yeti(args: string[], env = {}, cwd?: string) {
+  const child = spawn(command[0]!, [...command.slice(1), ...args], { env, cwd });
   cleanups.push(() => child.kill("SIGKILL"));
   const out = { stdout: "", stderr: "" };
   child.stdout.on("data", (chunk) => (out.stdout += chunk));
@@ -91,4 +101,59 @@ test.each(["SIGINT", "SIGTERM"] as const)("starts, streams, and stops cleanly on
   await rest;
   expect(run.out.stderr).toContain("my-model 200 interrupted");
   expect(run.out.stdout + run.out.stderr).not.toMatch(/fake-|private/);
+});
+
+async function ask(url: string, count: number) {
+  const reply = () =>
+    fetch(`${url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"model":"m"}',
+    }).then((res) => res.status);
+  return new Set(await Promise.all(Array.from({ length: count }, reply)));
+}
+
+async function waitingProvider() {
+  const waiting: ServerResponse[] = [];
+  const port = await listen(createServer((_, res) => void waiting.push(res)));
+  return { waiting, args: ["--model", "m", "--url", `http://127.0.0.1:${port}`, "--port", "0"] };
+}
+
+test("sends 300 requests to the provider at once", async () => {
+  const { waiting, args } = await waitingProvider();
+  const statuses = ask(await yeti(args).url(), 300);
+  await vi.waitFor(() => expect(waiting).toHaveLength(300), 4000);
+  for (const res of waiting) res.end("{}");
+  expect(await statuses).toEqual(new Set([200]));
+}, 10_000);
+
+test.runIf(onBun)("keeps a request limit the user has set", async () => {
+  const { waiting, args } = await waitingProvider();
+  void ask(await yeti(args, { BUN_CONFIG_MAX_HTTP_REQUESTS: "5" }).url(), 20).catch(() => {});
+  await vi.waitFor(() => expect(waiting).toHaveLength(5));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(waiting).toHaveLength(5);
+});
+
+test("never sends requests through a proxy from the environment", async () => {
+  const proxied: string[] = [];
+  const proxy = `http://127.0.0.1:${await listen(createServer((req, res) => (proxied.push(req.url!), res.end("{}"))))}`;
+  const port = await listen(createServer((_, res) => res.writeHead(201).end("{}")));
+  const run = yeti(["--model", "m", "--url", `http://127.0.0.1:${port}`, "--port", "0"], {
+    HTTP_PROXY: proxy,
+    http_proxy: proxy,
+  });
+  expect(await ask(await run.url(), 1)).toEqual(new Set([201]));
+  expect(proxied).toEqual([]);
+});
+
+test("ignores .env and bunfig.toml in the current folder", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  writeFileSync(join(folder, ".env"), "YETI_KEY=fake-key-from-file\n");
+  writeFileSync(join(folder, "bunfig.toml"), 'preload = ["./preload.js"]\n');
+  writeFileSync(join(folder, "preload.js"), 'require("node:fs").writeFileSync("ran", "");\n');
+  const run = yeti(["--model", "ollama/a", "--port", "0"], {}, folder);
+  expect((await fetch(`${await run.url()}/models`)).status).toBe(200);
+  expect(existsSync(join(folder, "ran"))).toBe(false);
 });

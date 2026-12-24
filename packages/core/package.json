@@ -16,7 +16,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "bun --bun vitest run",
+    "test:node": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

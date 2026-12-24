@@ -17,5 +17,7 @@ export function sendChat(target: Target, body: string, signal: AbortSignal): Pro
     /* @info - following a redirect could send the prompt to a server the user never chose */
     redirect: "manual",
     signal,
-  });
+    /* @info - Bun would otherwise use HTTP_PROXY even for local servers, which exposes prompts and keys. Node ignores it. */
+    proxy: false,
+  } as RequestInit);
 }

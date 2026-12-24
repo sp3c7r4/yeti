@@ -9,7 +9,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "BUN_CONFIG_MAX_HTTP_REQUESTS=65535 bun --bun vitest run",
+    "test:node": "vitest run"
   },
   "dependencies": { "@yeti/core": "workspace:*" }
 }

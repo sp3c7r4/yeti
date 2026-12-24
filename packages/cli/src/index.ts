@@ -1,7 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
 import { startGateway } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
+import { liftRequestLimit } from "./limit.js";
 
 async function main() {
   const options = parseCli(process.argv.slice(2), process.env);
@@ -9,6 +10,8 @@ async function main() {
   if (options === "version") {
     return console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
   }
+
+  liftRequestLimit();
 
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
   const gateway = await startGateway({ ...options, log: console.error }).catch((error: NodeJS.ErrnoException) => {
