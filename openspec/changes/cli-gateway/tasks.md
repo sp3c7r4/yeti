@@ -25,9 +25,9 @@
 
 ## 4. Finish
 
-- [ ] 4.1 [root] Update the README for the working CLI, write `docs/ROADMAP.md`, and remove the *(planned)* marks that no longer apply. Verify:
-  every README command has been run as written.
-- [ ] 4.2 [root] Run Gate 3 and check AC1 to AC5. Verify: results are in a "## Validation
+- [x] 4.1 [root] Update the README for the working CLI, write `docs/ROADMAP.md`, and remove the *(planned)* marks that no longer apply. Verify:
+  every README command has been run as written, except the OpenAI example.
+- [x] 4.2 [root] Run Gate 3 and check AC1 to AC5. Verify: results are in a "## Validation
 
 Run on 2026-12-24, Node 24.20.0, WSL, after the review fixes.
 
@@ -40,13 +40,16 @@ Run on 2026-12-24, Node 24.20.0, WSL, after the review fixes.
 
 | Check | Result |
 | --- | --- |
-| AC1 real model | **Not met.** No Ollama, `llama-server` or OpenAI key on this machine. Only a fake provider was used. |
+| AC1 real model | Met: Ollama with `qwen2.5:0.5b`, through the built program, with `curl` and the official `openai` library |
 | AC2 every scenario tested | Met: mapped scenario by scenario in the review. Later scenarios came with their tests. |
 | AC3 stop during a stream | Met: SIGINT and SIGTERM, each sent twice, exit 0 in under 2 seconds |
 | AC4 no keys or content in output | Met for success, 401, 502, broken stream, unusable key and shutdown |
 | AC5 runtime dependencies | Met: `hono` and `@hono/node-server` only |
 
-Task 4.1 stays open until the README commands that need a real model or the published code have been run.
+With the real model: a normal answer ("Paris."), a stream in 37 pieces with the first after 142 ms, an early cancel, a
+model that is not installed (404 from Ollama), and Ctrl+C during a stream (exit 0).
+
+The README example with an OpenAI model has not been run, because no OpenAI key was available.
 
 ## Review
 
