@@ -9,7 +9,7 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 - Proxy support for remote providers.
 - Check the gateway with real answers from OpenAI and Anthropic.
 - Translate to Anthropic's own format, for prompt caching and strict tools, when someone needs it.
-- Yeti runs models itself through llama.cpp.
+- Local models: unload after idle time, several in memory, extra llama.cpp options, a graphics card test, downloads.
 - Limits, metrics and the rest of the web UI (the chat page exists).
 - Choose a linter.
 - Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.
@@ -34,3 +34,4 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 | 2026-12-25 | `request-log`: colored waiting time and path for each request | tests, real Ollama model in a terminal |
 | 2026-12-25 | `fallback`: another model answers when one fails | tests on Bun, Node and the program, review, real Ollama model |
 | 2026-12-25 | `anthropic`: Claude models as `anthropic/<model>` | tests on Bun, Node and the program, review, real Anthropic address with a fake key |
+| 2026-12-25 | `local-models`: Yeti runs model files through llama.cpp | tests on Bun, Node and the program, real llama.cpp b13710 with Qwen |

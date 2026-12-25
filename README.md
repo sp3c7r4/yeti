@@ -123,6 +123,7 @@ Add `"stream": true` to get the reply as it is written.
 | Ollama | `yeti --model ollama/llama3.1` |
 | OpenAI | `yeti --model openai/gpt-4o-mini` (set `OPENAI_API_KEY` first) |
 | Anthropic | `yeti --model anthropic/claude-opus-5-6` (set `ANTHROPIC_API_KEY` first) |
+| A model file on your disk | `yeti --model ./qwen.gguf` ([needs llama.cpp](#run-a-model-file)) |
 | vLLM, `llama-server` or any OpenAI-compatible server | `yeti --model my-model --url http://127.0.0.1:8081` |
 | Local and cloud together | `yeti --model ollama/llama3.1 --model openai/gpt-4o-mini` |
 
@@ -177,6 +178,40 @@ Your apps ask for `fast`, and you can change the model behind it without touchin
 
 Keys never go in the file. `${LAB_KEY}`, in capitals, tells Yeti to read the environment variable `LAB_KEY`, and it refuses to start if
 you paste a real key there. Start from [the example](examples/yeti.yaml), or see [every field](#reference).
+
+## Run a model file
+
+Yeti can run a model file itself, without Ollama:
+
+> This is newer than v0.2.0. Until v0.3.0 is out, [build Yeti from source](#contributing) to use it.
+
+```bash
+yeti --model ./qwen.gguf
+```
+
+Or in the config file:
+
+```yaml
+models:
+  - name: qwen
+    file: models/qwen.gguf # from the folder of this YAML file
+    context: 8192 # tokens of conversation, 4096 when left out
+    fallback: cloud
+
+  - name: cloud
+    model: openai/gpt-4o-mini
+```
+
+- **What you need:** a model in the GGUF format, and `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp/releases),
+  build b13710 or newer. Put it on your PATH, or name it with `llama: /path/to/llama-server` in the file. The copy that comes
+  with Ollama does not work, because a part that Yeti needs is turned off in it.
+- **How it behaves:** the model loads at the first request, so that one takes longer. One model is in memory at a time, and
+  asking for another one swaps them.
+- **When something fails:** a crashed model loads again at the next request. Cloud models keep working.
+- **When Yeti stops:** the model stops too, even after `kill -9`.
+- **What stays private:** the model program accepts requests only from Yeti, and never gets your other keys.
+
+It is tested on x64 without a graphics card. With one, llama.cpp decides how much of the model goes there.
 
 ## Chat page
 
@@ -241,7 +276,7 @@ put a reverse proxy in front of it on a network you do not trust.
 
 | Option | What it does |
 | --- | --- |
-| `--model <name>` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, or any name with `--url`. Repeat for more models. |
+| `--model <name>` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, a `.gguf` model file, or any name with `--url`. Repeat for more models. |
 | `--url <url>` | Use another OpenAI-compatible server (one model only) |
 | `--config <file>`, `-c` | Read models and settings from a YAML file. `--host`, `--port` and `--chat` override it. |
 | `--host <host>` | Address to listen on (default `127.0.0.1`) |
@@ -260,9 +295,12 @@ put a reverse proxy in front of it on a network you do not trust.
 | `server.host` | `127.0.0.1` | Address to listen on. Other machines need `YETI_KEY` to be set. |
 | `server.port` | `8080` | Port to listen on |
 | `server.chat` | `false` | Also serve the chat page |
+| `llama` | found on your PATH | The `llama-server` program, for model files |
 | `models[].name` | required | The name your apps use, without spaces |
 | `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, or any name with `url` |
 | `models[].url` | none | Another OpenAI-compatible server |
+| `models[].file` | none | A model file that Yeti runs. Not together with `model`, `url` or `key`. |
+| `models[].context` | `4096` | Tokens of conversation, for a `file` |
 | `models[].fallback` | none | The `name` of the model that answers when this one cannot |
 | `models[].key` | none | The key for that server, as `${NAME}` in capitals |
 
@@ -304,7 +342,7 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [x] **Easy install:** ready-made programs for x64 and ARM
 - [x] **Config file:** keep your models and settings in one YAML file
 - [x] **More providers:** Claude models from Anthropic
-- [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
+- [x] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [x] **Fallback:** another model answers when one is down
 - [ ] **Production features:** usage limits, metrics and a full web UI
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work

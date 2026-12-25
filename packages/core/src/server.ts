@@ -6,6 +6,7 @@ import { createAdaptorServer, type HttpBindings } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { CHAT_HEADERS, CHAT_PAGE } from "./chat.js";
+import { startLlama, type LocalModel } from "./llama.js";
 import { LOGO } from "./logo.js";
 import { reachable, sendChat, type Target } from "./provider.js";
 
@@ -23,8 +24,10 @@ export interface RequestLog {
 }
 
 export interface GatewayOptions {
-  /** Gateway model name to provider. */
-  models: ReadonlyMap<string, Target>;
+  /** Gateway model name to provider or model file. */
+  models: ReadonlyMap<string, Target | LocalModel>;
+  /** The `llama-server` program. Needed when a model is a file. */
+  llama?: string;
   host: string;
   /** 0 picks a free port. */
   port: number;
@@ -33,6 +36,8 @@ export interface GatewayOptions {
   /** Serves the chat page at /chat. */
   chat?: boolean;
   log?: (request: RequestLog) => void;
+  /** For problems outside a request, such as a local model server that stopped. */
+  warn?: (message: string) => void;
 }
 
 export interface Gateway {
@@ -59,17 +64,23 @@ function fail(c: Context, status: 400 | 401 | 403 | 404 | 413 | 415 | 500 | 502,
   return c.json({ error: { message, type, code } }, status);
 }
 
-/** The provider's stream, except that a break closes the client connection instead of raising an error. */
-function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: () => void): ReadableStream<Uint8Array> {
+/**
+ * The provider's stream, except that a break closes the client connection instead of raising an error. With `ending`, a
+ * stream that finishes without it counts as broken.
+ */
+function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: () => void, ending = ""): ReadableStream<Uint8Array> {
   const reader = source.getReader();
+  let tail = "";
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         try {
           const { done, value } = await reader.read();
-          if (done) controller.close();
+          if (done && !tail.includes(ending)) onBreak();
+          else if (done) controller.close();
           else {
             onData();
+            if (ending) tail = (tail + Buffer.from(value).toString("latin1")).slice(-32);
             controller.enqueue(value);
           }
         } catch {
@@ -83,7 +94,7 @@ function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: 
   );
 }
 
-function createApp({ models, key, chat, log }: GatewayOptions) {
+function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<string, Target>) {
   const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number } }>();
   const keyHash = key ? sha256(key) : undefined;
 
@@ -188,6 +199,7 @@ function createApp({ models, key, chat, log }: GatewayOptions) {
         c.set("model", failed + name);
       }
       if (!upstream) {
+        if (target.local) return fail(c, 502, "upstream_unreachable", "The local model server stopped. Yeti is starting it again.");
         const { origin } = new URL(target.baseUrl);
         return fail(c, 502, "upstream_unreachable", `No answer from the provider at ${origin}. Is it running?`);
       }
@@ -199,6 +211,8 @@ function createApp({ models, key, chat, log }: GatewayOptions) {
         upstream.body,
         () => c.get("firstAt") ?? c.set("firstAt", performance.now()),
         () => c.env.outgoing.destroy(),
+        /* @info - when a model crashes midway, llama.cpp ends the stream as if the answer were complete */
+        target.local && headers.get("content-type")?.startsWith("text/event-stream") ? "[DONE]" : "",
       );
       return new Response(stream, { status: upstream.status, headers });
     },
@@ -207,16 +221,30 @@ function createApp({ models, key, chat, log }: GatewayOptions) {
   return app;
 }
 
-/** Resolves once requests are accepted. Rejects if the address cannot be used. */
+/** Resolves once requests are accepted. Rejects if the address cannot be used, or `llama-server` does not start. */
 export async function startGateway(options: GatewayOptions): Promise<Gateway> {
-  const server = createAdaptorServer({ fetch: createApp(options).fetch }) as Server;
+  const models = new Map<string, Target>();
+  const files = new Map<string, LocalModel>();
+  for (const [name, model] of options.models) {
+    if ("file" in model) files.set(name, model);
+    else models.set(name, model);
+  }
+  const llama = files.size > 0 ? await startLlama(options.llama ?? "llama-server", files, options.warn ?? (() => {})) : undefined;
+  /* @info - in the order the user wrote them, which /v1/models and the chat page show */
+  const targets = new Map([...options.models.keys()].map((name) => [name, (llama?.targets.get(name) ?? models.get(name))!]));
+  const server = createAdaptorServer({ fetch: createApp(options, targets).fetch }) as Server;
   const openResponses = new Set<Promise<void>>();
   server.on("request", (_, res) => {
     const closed = new Promise<void>((resolve) => res.once("close", resolve));
     openResponses.add(closed);
     void closed.then(() => openResponses.delete(closed));
   });
-  await once(server.listen(options.port, options.host), "listening");
+  try {
+    await once(server.listen(options.port, options.host), "listening");
+  } catch (error) {
+    await llama?.stop();
+    throw error;
+  }
   return {
     port: (server.address() as AddressInfo).port,
     async stop() {
@@ -224,7 +252,7 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
       server.close();
       server.closeAllConnections();
       /* @info - an interrupted response closes, and is logged, slightly after the server does */
-      await Promise.all([closed, ...openResponses]);
+      await Promise.all([llama?.stop(), closed, ...openResponses]);
     },
   };
 }

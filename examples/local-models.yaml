@@ -1,0 +1,13 @@
+# Start with: yeti --config local-models.yaml
+# Yeti runs these model files itself. This needs llama-server from llama.cpp.
+
+# Only needed when llama-server is not on your PATH.
+# llama: /opt/llama.cpp/llama-server
+
+models:
+  - name: qwen
+    file: models/qwen2.5-0.5b.gguf # from the folder of this file
+    context: 8192 # tokens of conversation, 4096 when left out
+    fallback: ollama/llama3.1 # answers when this model cannot
+
+  - name: ollama/llama3.1

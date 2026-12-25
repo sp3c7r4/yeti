@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import type { GatewayOptions, Target } from "@yeti/core";
+import { dirname, resolve } from "node:path";
+import type { GatewayOptions, LocalModel, Target } from "@yeti/core";
 import { parseDocument } from "yaml";
 import * as z from "zod";
-import { gatewayOptions, parseBaseUrl, providerNames, providerTarget, readKey, type Env, type ServerSettings } from "./args.js";
+import { canRun, gatewayOptions, modelFile, parseBaseUrl, providerNames, providerTarget, readKey, type Env, type ServerSettings } from "./args.js";
 
 const text = (example: string) => {
   const error = `must be text without spaces, such as ${example}`;
@@ -14,6 +15,13 @@ const settings = <T extends z.core.$ZodLooseShape>(example: string, shape: T) =>
     error: (issue) => (issue.code === "invalid_type" ? `must hold settings, such as ${example}` : undefined),
   });
 
+/* @info - a path can hold spaces, but not a joined next line that holds a key */
+const path = (example: string) => {
+  const error = `must be a path, such as ${example}`;
+  return z.string({ error }).regex(/^(?!key[:=])(?!.* key[:=])[^\p{Cc}]+$/u, { error });
+};
+
+const CONTEXT = { error: "must be a whole number of at least 256" };
 const PORT = { error: "must be a whole number from 0 to 65535" };
 const MODELS = { error: "must list at least one model" };
 
@@ -42,6 +50,10 @@ const Model = settings("name: ollama/llama3.1", {
       return z.NEVER;
     })
     .optional(),
+  /** A model file that Yeti runs. */
+  file: path("models/qwen.gguf").optional(),
+  /** Tokens of conversation, for a `file`. */
+  context: z.int(CONTEXT).min(256, CONTEXT).optional(),
   /** The `name` of the model that answers when this one cannot. */
   fallback: text("cloud").optional(),
 });
@@ -54,6 +66,8 @@ const Config = settings("models", {
     port: z.int(PORT).min(0, PORT).max(65535, PORT).optional(),
     chat: z.boolean({ error: "must be true or false" }).optional(),
   }).nullish(),
+  /** The `llama-server` program, when it is not on the PATH. */
+  llama: path("/opt/llama.cpp/llama-server").optional(),
   models: z.array(Model, MODELS).min(1, MODELS),
 });
 
@@ -81,14 +95,25 @@ function describe({ issues }: z.ZodError): string {
   return field ? `${place} has an unknown field '${field}'` : `${place} has an unknown field. Check the spelling, and the space after each colon.`;
 }
 
-function readModels(source: string, env: Env) {
+function readModels(source: string, folder: string, env: Env) {
   const result = Config.safeParse(parseYaml(source));
   if (!result.success) throw new Error(describe(result.error));
 
-  const models = new Map<string, Target>();
-  for (const [index, { name, model = name, url, key, fallback }] of result.data.models.entries()) {
+  const models = new Map<string, Target | LocalModel>();
+  for (const [index, { name, model: written, url, key, file, context, fallback }] of result.data.models.entries()) {
     const place = `models[${index}]`;
     if (models.has(name)) throw new Error(`${place}.name '${name}' is already used`);
+    if (file !== undefined) {
+      if (written || url || key) throw new Error(`${place}.file cannot be combined with model, url or key`);
+      try {
+        models.set(name, { file: modelFile(resolve(folder, file)), context, fallback });
+      } catch (error) {
+        throw new Error(`${place}.file ${(error as Error).message}`);
+      }
+      continue;
+    }
+    if (context) throw new Error(`${place}.context needs a file`);
+    const model = written ?? name;
     if (key && !url) throw new Error(`${place}.key needs a url`);
     const apiKey = key && readKey(env, key);
     if (key && !apiKey) throw new Error(`${place}.key needs ${key} to be set`);
@@ -108,7 +133,9 @@ function readModels(source: string, env: Env) {
     }
     if (seen.has(name)) throw new Error(`models[${index}].fallback leads back to the same model`);
   }
-  return { models, server: result.data.server };
+  const llama = result.data.llama && resolve(folder, result.data.llama);
+  if (llama && !canRun(llama)) throw new Error("llama must be the path of the llama-server program");
+  return { models, server: result.data.server, llama };
 }
 
 /** Reads the file. Settings given as flags win. */
@@ -121,10 +148,10 @@ export function readConfig(file: string, flags: ServerSettings, env: Env): Gatew
   }
   let config: ReturnType<typeof readModels>;
   try {
-    config = readModels(source, env);
+    config = readModels(source, dirname(file), env);
   } catch (error) {
     throw new Error(`${file}: ${(error as Error).message}`);
   }
   const { host = config.server?.host, port = config.server?.port, chat = config.server?.chat } = flags;
-  return gatewayOptions(config.models, { host, port, chat }, env);
+  return gatewayOptions(config.models, { host, port, chat }, env, config.llama);
 }

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -222,4 +222,53 @@ test("prints one line and exits 1 on a bad config file", async () => {
   expect(run.out.stdout).toBe("");
   expect(run.out.stderr).toMatch(/^yeti: yeti\.yaml: models\[0\]\.key must be an environment variable.*\n$/);
   expect(run.out.stderr).not.toContain("hunter2");
+});
+
+/** A folder with a model file and the fake llama-server on the PATH. */
+function withLlama(...names: string[]) {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  symlinkSync(fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url)), join(folder, "llama-server"));
+  for (const name of names) writeFileSync(join(folder, `${name}.gguf`), "");
+  const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, OPENAI_API_KEY: "fake-openai" };
+  const run = yeti(names.flatMap((name) => ["--model", `${name}.gguf`]), env, folder);
+  const pid = () => vi.waitFor(() => Number(readFileSync(join(folder, "leave-pid"), "utf8")) || Promise.reject(new Error("no pid")), 4000);
+  const gone = (pid: number) => vi.waitFor(() => expect(existsSync(`/proc/${pid}`)).toBe(false), 4000);
+  const leftovers = () => readdirSync(folder).filter((name) => name.startsWith("yeti-llama-"));
+  return { ...run, pid, gone, leftovers };
+}
+
+test.each(["SIGINT", "SIGTERM", "SIGKILL"] as const)("runs a model file, and leaves no process on %s", async (signal) => {
+  const run = withLlama("leave-pid");
+  const url = await run.url();
+  const pid = await run.pid();
+  const res = await fetch(`${url}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "leave-pid" }),
+  });
+  const seen = (await res.json()) as any;
+  expect(seen).toMatchObject({ pid, model: "0-leave-pid" });
+  expect(JSON.stringify(seen)).not.toContain("fake-openai");
+  run.child.kill(signal);
+  expect(await run.exit).toBe(signal === "SIGKILL" ? null : 0);
+  await run.gone(pid);
+  if (signal !== "SIGKILL") expect(run.leftovers()).toEqual([]);
+});
+
+test.each(["SIGINT", "SIGTERM", "SIGKILL"] as const)("leaves no process on %s while a model server starts", async (signal) => {
+  const run = withLlama("leave-pid", "slow");
+  const pid = await run.pid();
+  expect(run.out.stdout).toBe("");
+  run.child.kill(signal);
+  await run.exit;
+  await run.gone(pid);
+  if (signal !== "SIGKILL") expect(run.leftovers()).toEqual([]);
+});
+
+test("prints one line and exits 1 when the model server cannot start", async () => {
+  const run = withLlama("crash");
+  expect(await run.exit).toBe(1);
+  expect(run.out.stderr).toBe("yeti: llama-server did not start: srv  server_run_r: subprocess is not enabled on this build\n");
+  expect(run.leftovers()).toEqual([]);
 });

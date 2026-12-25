@@ -1,4 +1,4 @@
-import type { Target } from "@yeti/core";
+import type { LocalModel, Target } from "@yeti/core";
 import { expect, test } from "vitest";
 import { banner } from "../src/banner.js";
 
@@ -31,20 +31,22 @@ test("leaves out the logo when it does not fit", () => {
 
 test("shows what is behind a model that has its own name", () => {
   const server = { baseUrl: "http://192.168.1.20:8081/v1", apiKey: "fake-lab" };
-  const models = new Map<string, Target>([
+  const models = new Map<string, Target | LocalModel>([
     ["ollama/a", ollama("a")],
     ["fast", openai("b")],
     ["claude", { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" }],
+    ["qwen", { file: "/models/qwen2.5.gguf", fallback: "claude" }],
     ["lab-two", { ...server, model: "my-model" }],
     ["same", { ...server, model: "same", fallback: "fast" }],
     ["openai/b", { ...openai("b"), fallback: "fast" }],
   ]);
   const screen = plain(banner({ ...info, models }, 120, true));
   const start = screen.split("\n").find((line) => line.includes("Models"))!.indexOf("ollama/a");
-  expect(screen.split("\n").slice(5, 11).map((line) => line.slice(start))).toEqual([
+  expect(screen.split("\n").slice(5, 12).map((line) => line.slice(start))).toEqual([
     "ollama/a",
     "fast      →  openai/b",
     "claude    →  anthropic/claude-opus-5-6",
+    "qwen      →  qwen2.5.gguf, on this machine, then claude",
     "lab-two   →  my-model at 192.168.1.20:8081",
     "same      →  192.168.1.20:8081, then fast",
     "openai/b  →  then fast",

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +6,12 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { parseCli } from "../src/args.js";
 
 let folder: string;
-beforeAll(() => void (folder = mkdtempSync(join(tmpdir(), "yeti-config-"))));
+beforeAll(() => {
+  folder = mkdtempSync(join(tmpdir(), "yeti-config-"));
+  mkdirSync(join(folder, "models"));
+  for (const name of ["models/qwen.gguf", "a b.gguf", "a#b.gguf", "llama-server", "plain"]) writeFileSync(join(folder, name), "");
+  chmodSync(join(folder, "llama-server"), 0o755);
+});
 afterAll(() => rmSync(folder, { recursive: true }));
 
 async function load(yaml: string, env = {}, flags: string[] = []) {
@@ -58,6 +63,32 @@ test("the example works as it is, and with its commented models turned on", asyn
   expect(await load(all, KEYS)).toEqual(FULL);
 });
 
+test("the local models example works", async () => {
+  const text = readFileSync(fileURLToPath(new URL("../../../examples/local-models.yaml", import.meta.url)), "utf8");
+  writeFileSync(join(folder, "models/qwen2.5-0.5b.gguf"), "");
+  const { models, llama } = await load(text, { PATH: folder });
+  expect(models.get("qwen")).toEqual({ file: `${folder}/models/qwen2.5-0.5b.gguf`, context: 8192, fallback: "ollama/llama3.1" });
+  expect(llama).toBe(`${folder}/llama-server`);
+  expect((await load(text.replace("# llama: /opt/llama.cpp/", "llama: "))).llama).toBe(`${folder}/llama-server`);
+});
+
+test("model files are found from the folder of the config file", async () => {
+  const yaml = `llama: llama-server
+models:
+  - {name: qwen, file: models/qwen.gguf, context: 8192, fallback: ollama/a}
+  - {name: b, file: a b.gguf}
+  - {name: ollama/a}
+`;
+  const { models, llama } = await load(yaml);
+  expect([...models]).toEqual([
+    ["qwen", { file: `${folder}/models/qwen.gguf`, context: 8192, fallback: "ollama/a" }],
+    ["b", { file: `${folder}/a b.gguf` }],
+    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", model: "a" }],
+  ]);
+  expect(llama).toBe(`${folder}/llama-server`);
+  expect((await load(yaml.replace(/^llama.*\n/, ""), { PATH: folder })).llama).toBe(`${folder}/llama-server`);
+});
+
 test("models can fall back to each other in a row, in any order", async () => {
   const { models } = await load(chain("a: b", "b: c", "c: ollama/d", "ollama/d:"));
   expect([...models.values()].map(({ fallback }) => fallback)).toEqual(["b", "c", "ollama/d", undefined]);
@@ -98,6 +129,12 @@ test("needs YETI_KEY to listen on a network", async () => {
   expect(await failure(ONE, {}, ["--host", "0.0.0.0"])).toContain("YETI_KEY");
 });
 
+test("says when llama-server is not installed", async () => {
+  expect(await failure(file("models/qwen.gguf"), { PATH: "/nope" })).toBe(
+    "Running a model file needs llama-server from llama.cpp. Install it, or set 'llama' in the config file.",
+  );
+});
+
 test.each([["--model", "ollama/b"], ["--url", "http://pi"]])("refuses %s with a config file", async (...flags) => {
   expect(await failure(ONE, {}, flags)).toContain("--config cannot be combined with --model or --url");
 });
@@ -107,6 +144,9 @@ test("names a file it cannot read", () => {
   expect(() => parseCli(["-c", folder], {})).toThrow("(EISDIR)");
 });
 
+const file = (line: string) => `models:\n  - name: qwen\n    file: ${line}\n`;
+const FILE = "models[0].file must be a path, such as models/qwen.gguf";
+const CONTEXT = "models[0].context must be a whole number of at least 256";
 const NAME = "models[0].name must be text without spaces, such as ollama/llama3.1";
 const HOST = "server.host must be text without spaces, such as 127.0.0.1";
 const FIELD = "has an unknown field. Check the spelling, and the space after each colon.";
@@ -161,6 +201,18 @@ test.each([
   [lab("url: http://pi\n    key: ${YETI_KEY}"), "models[0].key cannot be YETI_KEY, which is for your own apps"],
   [`${ONE}    key: \${LAB_KEY}\n`, "models[0].key needs a url"],
   [lab("url: http://pi\n    key: ${LAB_KEY}"), "models[0].key needs LAB_KEY to be set"],
+  [file("nope.gguf"), "models[0].file cannot be read (ENOENT). Check the path."],
+  [file("models"), "models[0].file must be a file"],
+  [file("a#b.gguf"), "models[0].file cannot contain ; or # or line breaks. Rename the file."],
+  ...["4", '""', '"a\\nhunter2"', "a b.gguf\n      key:hunter2", "key:hunter2"].map((value) => [file(value), FILE]),
+  ...["model: x", "url: http://pi", "key: ${LAB_KEY}"].map((line) => [
+    file(`models/qwen.gguf\n    ${line}`),
+    "models[0].file cannot be combined with model, url or key",
+  ]),
+  ...["0", "255", "4096.5", '"4096"', ""].map((value) => [file(`models/qwen.gguf\n    context: ${value}`), CONTEXT]),
+  [`${ONE}    context: 4096\n`, "models[0].context needs a file"],
+  [`llama: plain\n${file("models/qwen.gguf")}`, "llama must be the path of the llama-server program"],
+  [`llama: 4\n${ONE}`, "llama must be a path, such as /opt/llama.cpp/llama-server"],
   ["models:\n  - name: 'hunter2\n", "line 3 is not valid YAML. Check the spaces and quotes."],
   ["models:\n\t- name: hunter2\n", "line 2 is not valid YAML. Check the spaces and quotes."],
   [`${ONE}    name: hunter2\n`, "line 3 is not valid YAML. Check the spaces and quotes."],

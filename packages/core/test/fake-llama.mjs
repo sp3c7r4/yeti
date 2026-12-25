@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+/* A stand-in for llama-server in router mode. The names of the model files choose how it behaves. */
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+
+const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
+const preset = readFileSync(flag("--models-preset"), "utf8");
+const has = (mode) => preset.includes(`/${mode}.gguf`);
+
+const pidFile = preset.match(/^model = (.*\/leave-pid)\.gguf$/m)?.[1];
+if (pidFile) writeFileSync(pidFile, `${process.pid}`);
+if (has("crash")) {
+  console.error("0.00.133.294 E srv  server_run_r: subprocess is not enabled on this build");
+  process.exit(1);
+}
+process.on("SIGTERM", () => has("stubborn") || process.exit(0));
+
+const server = createServer(async (req, res) => {
+  if (req.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) return res.writeHead(401).end();
+  if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [...preset.matchAll(/^\[(.+)\]$/gm)].map(([, id]) => ({ id })) }));
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const { model, stream, say } = JSON.parse(text);
+  if (say === "die") process.exit(1);
+  if (say === "fail") return res.writeHead(500).end();
+  if (!stream) return res.end(JSON.stringify({ pid: process.pid, model, preset, folder: flag("--models-preset"), args: process.argv, env: process.env }));
+  res.writeHead(200, { "content-type": "text/event-stream" }).write('data: {"part":1}\n\n');
+  res.write(say === "half" ? "\nproxy error: Failed to read connection" : "data: [DO");
+  setTimeout(() => res.end(say === "half" ? "" : "NE]\n\n"), 20);
+});
+server.on("error", () => {
+  console.error("0.00.054.337 E srv  server_run_r: exiting due to HTTP server error");
+  process.exit(1);
+});
+setTimeout(() => server.listen(Number(flag("--port")), flag("--host")), has("slow") ? 700 : 0);

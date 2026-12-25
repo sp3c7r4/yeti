@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, expect, test } from "vitest";
 import { parseCli } from "../src/args.js";
 
 const parse = (args: string, env = {}) => {
@@ -38,7 +41,9 @@ test("OpenAI and Anthropic each get only their own key", () => {
 });
 
 test("a model name can contain slashes", () => {
-  expect(parse("--model ollama/hf.co/user/model").models.get("ollama/hf.co/user/model")?.model).toBe("hf.co/user/model");
+  for (const model of ["hf.co/user/model", "hf.co/user/model.gguf"]) {
+    expect(parse(`--model ollama/${model}`).models.get(`ollama/${model}`)).toMatchObject({ model });
+  }
 });
 
 test("names what is missing", () => {
@@ -128,4 +133,36 @@ test.each([
   expect(message).toContain(named);
   expect(message).not.toContain("\n");
   expect(message).not.toContain("hunter2");
+});
+
+const folder = mkdtempSync(join(tmpdir(), "yeti-args-"));
+afterAll(() => rmSync(folder, { recursive: true }));
+const llama = join(folder, "llama-server");
+writeFileSync(llama, "");
+chmodSync(llama, 0o755);
+for (const name of ["qwen.gguf", "a;b.gguf"]) writeFileSync(join(folder, name), "");
+mkdirSync(join(folder, "folder.gguf"));
+const NOT_INSTALLED = "Running a model file needs llama-server from llama.cpp. Install it, or set 'llama' in the config file.";
+
+test("a model file is named after itself, and llama-server is found on the PATH", () => {
+  const { models, llama: found } = parse(`--model ${folder}/qwen.gguf --model ollama/a`, { PATH: `/nope:${folder}` });
+  expect([...models]).toEqual([
+    ["qwen", { file: `${folder}/qwen.gguf` }],
+    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", model: "a" }],
+  ]);
+  expect(found).toBe(llama);
+});
+
+test("llama-server is not needed without a model file, or with --url", () => {
+  expect(parse("--model ollama/a").llama).toBeUndefined();
+  expect(parse("--model x.gguf --url http://pi").models.get("x.gguf")).toMatchObject({ baseUrl: "http://pi/v1", model: "x.gguf" });
+});
+
+test.each([
+  ["nope.gguf", `The model file '${folder}/nope.gguf' cannot be read (ENOENT). Check the path.`],
+  ["folder.gguf", `The model file '${folder}/folder.gguf' must be a file`],
+  ["a;b.gguf", `The model file '${folder}/a;b.gguf' cannot contain ; or # or line breaks. Rename the file.`],
+  ["qwen.gguf", NOT_INSTALLED],
+])("refuses the model file %s", (name, message) => {
+  expect(() => parse(`--model ${folder}/${name}`, { PATH: "/nope" })).toThrow(new Error(message));
 });

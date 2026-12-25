@@ -1,6 +1,6 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
-import { isLoopback, startGateway, type RequestLog } from "@yeti/core";
+import { isLoopback, startGateway, type Gateway, type RequestLog } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
@@ -21,20 +21,24 @@ async function main() {
   const color = wantsColor(process.env);
   /* @info - in a terminal, console.error on Bun would paint the whole line red */
   const log = (request: RequestLog) => void process.stderr.write(`${logLine(request, color && process.stderr.isTTY)}\n`);
-  const gateway = await startGateway({ ...options, log }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "EADDRINUSE") throw new Error(`Port ${options.port} is already in use. Choose another with --port.`);
-    throw new Error(`Cannot listen on ${host}:${options.port} (${error.code}). Change --host or --port.`);
-  });
+  const warn = (message: string) => void process.stderr.write(`yeti: ${message}\n`);
 
+  let gateway: Gateway | undefined;
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    await gateway.stop();
+    await gateway?.stop();
     process.exit(0);
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+
+  gateway = await startGateway({ ...options, log, warn }).catch((error: NodeJS.ErrnoException) => {
+    if (!error.code) throw error;
+    if (error.code === "EADDRINUSE") throw new Error(`Port ${options.port} is already in use. Choose another with --port.`);
+    throw new Error(`Cannot listen on ${host}:${options.port} (${error.code}). Change --host or --port.`);
+  });
 
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;
