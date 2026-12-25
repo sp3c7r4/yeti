@@ -2,12 +2,13 @@
 
 ## In Progress
 
-None. v0.3.0 will hold everything after `anthropic` in the list below.
+None. v0.3.0 holds everything after `anthropic` in the list below.
 
 ## Backlog
 
 - Proxy support for remote providers.
-- Check the gateway with real answers from OpenAI and Anthropic.
+- Check the gateway with real answers from Anthropic. OpenAI is done: normal, streamed, as a fallback, and an error. Yeti added about 1 ms per
+  request against a stand-in server.
 - Translate to Anthropic's own format, for prompt caching and strict tools, when someone needs it.
 - Local models: unload after idle time, several in memory, extra llama.cpp options, downloads.
 - Local models: `kill -9` or a closed terminal in the first milliseconds of a start can leave `llama-server` running. Closing

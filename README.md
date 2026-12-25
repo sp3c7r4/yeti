@@ -183,8 +183,6 @@ you paste a real key there. Start from [the example](examples/yeti.yaml), or see
 
 Yeti can run a model file itself, without Ollama:
 
-> This is newer than v0.2.0. Until v0.3.0 is out, [build Yeti from source](#contributing) to use it.
-
 ```bash
 yeti --model ./qwen.gguf
 ```
@@ -353,8 +351,8 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [ ] **Production features:** usage limits, metrics and a full web UI
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
-Yeti is young, and the order may change. It is tested with real Ollama models, but not yet with real answers from
-OpenAI or Anthropic.
+Yeti is young, and the order may change. It is tested with real answers from Ollama, OpenAI and
+llama.cpp, but not yet from Anthropic.
 
 ## Contributing
 
