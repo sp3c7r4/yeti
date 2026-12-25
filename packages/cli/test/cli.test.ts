@@ -49,6 +49,7 @@ test("prints help and version", async () => {
     const run = yeti(args);
     expect(await run.exit).toBe(0);
     expect(run.out.stdout).toContain("yeti --model ollama/llama3.1");
+    expect(run.out.stdout).toContain("yeti --config <file> [options]");
   }
   const version = yeti(["--version"]);
   expect(await version.exit).toBe(0);
@@ -167,4 +168,57 @@ test("serves the chat page and prints its address", async () => {
   const off = yeti(["--model", "ollama/a", "--port", "0"]);
   await off.url();
   expect(off.out.stdout).not.toContain("Chat");
+});
+
+test("starts from a config file and sends each server only its own key", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const seen: unknown[] = [];
+  const server = (name: string) =>
+    listen(
+      createServer(async (req, res) => {
+        const body = JSON.parse(Buffer.concat(await req.toArray()).toString());
+        seen.push([name, req.url, body.model, req.headers.authorization]);
+        res.end("{}");
+      }),
+    );
+  const config = `server:
+  port: 0
+  chat: true
+models:
+  - { name: fast, model: big-model, url: "http://127.0.0.1:${await server("a")}", key: "\${LAB_KEY}" }
+  - { name: open, url: "http://127.0.0.1:${await server("b")}" }
+`;
+  writeFileSync(join(folder, "yeti.yaml"), config);
+  const run = yeti(
+    ["-c", "yeti.yaml"],
+    { LAB_KEY: "fake-lab-key", OPENAI_API_KEY: "fake-openai-key", YETI_UPSTREAM_KEY: "fake-upstream-key" },
+    folder,
+  );
+  const url = await run.url();
+  for (const model of ["fast", "open"]) {
+    await fetch(`${url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer fake-client-key" },
+      body: JSON.stringify({ model }),
+    });
+  }
+  expect(seen).toEqual([
+    ["a", "/v1/chat/completions", "big-model", "Bearer fake-lab-key"],
+    ["b", "/v1/chat/completions", "open", undefined],
+  ]);
+  expect((await fetch(url.replace("/v1", "/chat"))).status).toBe(200);
+  expect(run.out.stdout + run.out.stderr).not.toContain("fake-");
+});
+
+test("prints one line and exits 1 on a bad config file", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  /* @info - a mapping used as a key makes the YAML package print a warning with its content */
+  writeFileSync(join(folder, "yeti.yaml"), "models:\n  - name: a\n    url: http://pi\n    key: {{hunter2}}\n");
+  const run = yeti(["--config", "yeti.yaml"], {}, folder);
+  expect(await run.exit).toBe(1);
+  expect(run.out.stdout).toBe("");
+  expect(run.out.stderr).toMatch(/^yeti: yeti\.yaml: models\[0\]\.key must be an environment variable.*\n$/);
+  expect(run.out.stderr).not.toContain("hunter2");
 });
