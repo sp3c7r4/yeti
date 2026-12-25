@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None. The next release, v0.2.0, collects about three features. `config-file` is the first.
+None. The next release, v0.2.0, collects `config-file`, `fallback`, `request-log` and Anthropic support, which comes next.
 
 ## Backlog
 
@@ -10,8 +10,12 @@ None. The next release, v0.2.0, collects about three features. `config-file` is 
 - Check the gateway against the real OpenAI API.
 - Anthropic provider.
 - Yeti runs models itself through llama.cpp.
-- Fallback, limits, metrics and the rest of the web UI (the chat page exists).
+- Limits, metrics and the rest of the web UI (the chat page exists).
 - Choose a linter.
+- Test Bun's `--smol` for lower memory use under load.
+- Mark a provider that breaks midway in the log, apart from a client that leaves.
+- Optional time limit until the first part of an answer, so a frozen model also moves to its fallback.
+- When usage is counted, mark requests answered by a fallback.
 - Installer: show progress, and retry after a broken connection. A slow download is silent for minutes.
 - Test the ARM64 program on a real Raspberry Pi.
 - Keep the browser checks for the chat page in the repo (needs a new dependency).
@@ -26,3 +30,5 @@ None. The next release, v0.2.0, collects about three features. `config-file` is 
 | 2026-12-24 | `chat-page`: test models in the browser with `--chat` | tests, 25 browser checks, real Ollama model, review |
 | 2026-12-24 | `easy-install`: release v0.1.0 for x64 and ARM64, and an install command | tests on both processors, review, real installs from the release |
 | 2026-12-25 | `config-file`: start Yeti from a YAML file with `--config` | tests on Bun, Node and the program, 2 review rounds, real Ollama model |
+| 2026-12-25 | `request-log`: colored waiting time and path for each request | tests, real Ollama model in a terminal |
+| 2026-12-25 | `fallback`: another model answers when one fails | tests on Bun, Node and the program, review, real Ollama model |

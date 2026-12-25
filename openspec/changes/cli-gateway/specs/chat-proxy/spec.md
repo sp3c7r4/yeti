@@ -6,7 +6,8 @@ Gives apps one OpenAI-compatible API in front of every configured model.
 
 ### Requirement: Forward chat completions
 The gateway SHALL forward `POST /v1/chat/completions` to the provider of the requested model. It SHALL change only the
-model name, from the gateway name to the provider name, and SHALL return the provider's status and body unchanged.
+model name, from the gateway name to the provider name, and SHALL return the provider's status and body unchanged. The `fallback` change adds one exception, for models
+that name another model to answer when they fail.
 
 #### Scenario: Normal response
 - **WHEN** a client requests `ollama/llama3.1`

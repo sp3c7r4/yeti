@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LOGO } from "./logo.js";
 
 const STYLE = `
 :root {
@@ -32,7 +33,8 @@ button:disabled { cursor: default; color: var(--quiet); }
 .main { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 .main:disabled { background: var(--raised); border-color: var(--line); }
 header { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
-header svg { width: 2.25rem; flex: none; fill: var(--blue); }
+header svg { width: 2.5rem; flex: none; }
+header path { fill: var(--blue); }
 h1 { margin: 0; font-size: 1.125rem; }
 header select { margin-left: auto; min-width: 0; max-width: 22rem; text-overflow: ellipsis; }
 select:empty { visibility: hidden; }
@@ -237,19 +239,18 @@ unlock.addEventListener("submit", (event) => {
 void connect();
 `;
 
-const LOGO = "M27 0h1v1h-1zM25 1h5v1h-5zM23 2h9v1h-9zM22 3h11v1h-11zM22 4h11v1h-11zM20 5h9v1h-9zM30 5h4v1h-4zM19 6h9v1h-9zM32 6h2v1h-2zM20 7h7v1h-7zM29 7h2v1h-2zM18 8h7v1h-7zM29 8h6v1h-6zM15 9h11v1h-11zM30 9h1v1h-1zM32 9h3v1h-3zM14 10h12v1h-12zM30 10h1v1h-1zM34 10h1v1h-1zM14 11h12v1h-12zM32 11h4v1h-4zM13 12h14v1h-14zM35 12h1v1h-1zM13 13h15v1h-15zM35 13h1v1h-1zM13 14h15v1h-15zM34 14h2v1h-2zM11 15h12v1h-12zM24 15h7v1h-7zM33 15h2v1h-2zM9 16h14v1h-14zM25 16h10v1h-10zM8 17h16v1h-16zM27 17h7v1h-7zM6 18h8v1h-8zM16 18h8v1h-8zM28 18h5v1h-5zM5 19h9v1h-9zM16 19h9v1h-9zM29 19h5v1h-5zM4 20h10v1h-10zM17 20h8v1h-8zM29 20h6v1h-6zM4 21h11v1h-11zM17 21h9v1h-9zM30 21h5v1h-5zM4 22h12v1h-12zM18 22h8v1h-8zM30 22h6v1h-6zM3 23h14v1h-14zM18 23h7v1h-7zM31 23h6v1h-6zM3 24h15v1h-15zM19 24h7v1h-7zM31 24h7v1h-7zM3 25h14v1h-14zM19 25h7v1h-7zM32 25h7v1h-7zM2 26h10v1h-10zM20 26h7v1h-7zM32 26h7v1h-7zM3 27h8v1h-8zM21 27h6v1h-6zM33 27h7v1h-7zM3 28h8v1h-8zM14 28h5v1h-5zM22 28h5v1h-5zM33 28h7v1h-7zM2 29h8v1h-8zM13 29h7v1h-7zM23 29h5v1h-5zM34 29h6v1h-6zM1 30h8v1h-8zM13 30h8v1h-8zM23 30h5v1h-5zM33 30h7v1h-7zM0 31h9v1h-9zM13 31h8v1h-8zM24 31h6v1h-6zM33 31h6v1h-6zM0 32h10v1h-10zM14 32h8v1h-8zM24 32h7v1h-7zM33 32h6v1h-6z";
-
 export const CHAT_PAGE = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yeti chat</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.ico">
 <style>${STYLE}</style>
 </head>
 <body>
 <header>
-<svg viewBox="0 0 40 33" shape-rendering="crispEdges" aria-hidden="true"><path d="${LOGO}"/></svg>
+${LOGO.replace('role="img" aria-label="Yeti logo"', 'aria-hidden="true"')}
 <h1>Yeti</h1>
 <select id="model" aria-label="Model"></select>
 <button id="clear" type="button" disabled>Clear</button>
@@ -282,6 +283,7 @@ export const CHAT_HEADERS = {
     `script-src ${hash(SCRIPT)}`,
     `style-src ${hash(STYLE)}`,
     "connect-src 'self'",
+    "img-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",

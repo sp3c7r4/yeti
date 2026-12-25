@@ -131,7 +131,7 @@ Anthropic is on the list.
 
 Once you have a few models, put them in `yeti.yaml` instead of typing them each time:
 
-> The config file is newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use it.
+> The config file and fallback are newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use them.
 
 ```yaml
 server:
@@ -169,6 +169,39 @@ Add `--chat` to try your models in the browser. Pick one, send a message, and se
 
 The page is off unless you ask for it. If you set `YETI_KEY`, the page asks for it. Chats and the key are gone when you
 close or reload the page.
+
+## Keep going when a model is down
+
+Give a model a `fallback`, and Yeti asks that one when the first cannot answer. Local first, cloud only when needed:
+
+```yaml
+models:
+  - name: fast
+    model: ollama/llama3.1
+    fallback: cloud
+
+  - name: cloud
+    model: openai/gpt-4o-mini
+```
+
+- **When it is used:** the first model is not running, its machine is off, it is too busy (429), or it has a server error
+  (5xx). A wrong key or a missing model is shown to you instead, so a mistake never hides behind the fallback.
+- **It is your choice:** a fallback can send prompts from your machine to the cloud, and that can cost money. Without
+  `fallback`, a prompt only ever goes to the model you asked for.
+- **You can see it:** the log shows `fast unreachable > cloud`, and the `x-yeti-model` header names the model that answered.
+- **Known gap:** a model that accepts the request but then freezes keeps your app waiting. Yeti cannot tell it from a slow
+  one yet.
+
+## See how fast it is
+
+Yeti prints one line for each request, starting with how long your app waited for the first part of the answer:
+
+```
+ 103ms /v1/chat/completions fast 200 total 1.2s
+```
+
+In a terminal the time is in a colored box: green under 1 second, yellow under 5, and red when it is slower or the
+request failed.
 
 ## Share it on your network
 
@@ -211,6 +244,7 @@ put a reverse proxy in front of it on a network you do not trust.
 | `models[].name` | required | The name your apps use, without spaces |
 | `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, or any name with `url` |
 | `models[].url` | none | Another OpenAI-compatible server |
+| `models[].fallback` | none | The `name` of the model that answers when this one cannot |
 | `models[].key` | none | The key for that server, as `${NAME}` in capitals |
 
 </details>
@@ -237,6 +271,7 @@ Keys are read from environment variables, so they do not show up in the process 
 | `GET /v1/models` | List your models |
 | `GET /health` | Check that Yeti is running |
 | `GET /chat` | The chat page, with `--chat` |
+| `GET /favicon.ico` | The Yeti logo |
 
 Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 
@@ -250,7 +285,8 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [x] **Config file:** keep your models and settings in one YAML file
 - [ ] **More providers:** Anthropic support
 - [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
-- [ ] **Production features:** fallback between models, usage limits, metrics and a full web UI
+- [x] **Fallback:** another model answers when one is down
+- [ ] **Production features:** usage limits, metrics and a full web UI
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
 Yeti is young, and the order may change. It is tested with real Ollama models, but not yet against the real OpenAI

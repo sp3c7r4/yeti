@@ -28,6 +28,12 @@ async function failure(yaml: string, env = {}, flags: string[] = []) {
 }
 
 const ONE = "models:\n  - name: ollama/a\n";
+/** Models as "name: fallback". */
+const chain = (...pairs: string[]) =>
+  `models:\n${pairs.map((pair) => {
+    const [name, fallback] = pair.split(/: ?/);
+    return `  - {name: ${name}, url: "http://pi"${fallback ? `, fallback: ${fallback}` : ""}}\n`;
+  }).join("")}`;
 /** One custom server with the given extra line. */
 const lab = (line: string) => `models:\n  - name: lab\n    ${line}\n`;
 
@@ -35,7 +41,7 @@ const FULL = {
   models: new Map([
     ["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1" }],
     ["fast", { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "fake-openai" }],
-    ["lab", { baseUrl: "http://192.168.1.20:8081/v1", model: "my-model", apiKey: "fake-lab" }],
+    ["lab", { baseUrl: "http://192.168.1.20:8081/v1", model: "my-model", apiKey: "fake-lab", fallback: "ollama/llama3.1" }],
   ]),
   host: "127.0.0.1",
   port: 8080,
@@ -49,6 +55,11 @@ test("the example works as it is, and with its commented models turned on", asyn
   expect(await load(example)).toEqual({ ...FULL, models: new Map([...FULL.models].slice(0, 1)) });
   const all = example.replace(/^  # (?=- |  )/gm, "  ");
   expect(await load(all, KEYS)).toEqual(FULL);
+});
+
+test("models can fall back to each other in a row, in any order", async () => {
+  const { models } = await load(chain("a: b", "b: c", "c: ollama/d", "ollama/d:"));
+  expect([...models.values()].map(({ fallback }) => fallback)).toEqual(["b", "c", "ollama/d", undefined]);
 });
 
 test("defaults", async () => {
@@ -132,6 +143,10 @@ test.each([
   ["models:\n  - name: 4\n", NAME],
   ['models:\n  - name: ""\n', NAME],
   [`${ONE}    model: 4\n`, "models[0].model must be text without spaces, such as ollama/llama3.1"],
+  [chain("a: nope"), "models[0].fallback must be the name of another model in this file"],
+  [chain("a: a"), "models[0].fallback leads back to the same model"],
+  [chain("a: b", "b: c", "c: b"), "models[1].fallback leads back to the same model"],
+  [`${ONE}    fallback: 4\n`, "models[0].fallback must be text without spaces, such as cloud"],
   [`${ONE}  - name: ollama/a\n`, "models[1].name 'ollama/a' is already used"],
   ["models:\n  - name: llama3.1\n", "models[0].name 'llama3.1' must be ollama/<model>, openai/<model>, or have a url"],
   ["models:\n  - name: a\n    model: b\n", "models[0].model 'b' must be ollama/<model>, openai/<model>, or have a url"],

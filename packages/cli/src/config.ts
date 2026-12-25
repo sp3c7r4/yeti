@@ -42,6 +42,8 @@ const Model = settings("name: ollama/llama3.1", {
       return z.NEVER;
     })
     .optional(),
+  /** The `name` of the model that answers when this one cannot. */
+  fallback: text("cloud").optional(),
 });
 
 const Config = settings("models", {
@@ -84,7 +86,7 @@ function readModels(source: string, env: Env) {
   if (!result.success) throw new Error(describe(result.error));
 
   const models = new Map<string, Target>();
-  for (const [index, { name, model = name, url, key }] of result.data.models.entries()) {
+  for (const [index, { name, model = name, url, key, fallback }] of result.data.models.entries()) {
     const place = `models[${index}]`;
     if (models.has(name)) throw new Error(`${place}.name '${name}' is already used`);
     if (key && !url) throw new Error(`${place}.key needs a url`);
@@ -96,7 +98,15 @@ function readModels(source: string, env: Env) {
       throw new Error(`${place}.${field} '${model}' must be ollama/<model>, openai/<model>, or have a url`);
     }
     if (target === "no key") throw new Error(`${place} needs OPENAI_API_KEY to be set`);
-    models.set(name, target);
+    models.set(name, { ...target, fallback });
+  }
+  for (const [index, { name, fallback }] of result.data.models.entries()) {
+    const seen = new Set<string>();
+    for (let next = fallback; next !== undefined && !seen.has(next); next = models.get(next)?.fallback) seen.add(next);
+    if (fallback && !models.has(fallback)) {
+      throw new Error(`models[${index}].fallback must be the name of another model in this file`);
+    }
+    if (seen.has(name)) throw new Error(`models[${index}].fallback leads back to the same model`);
   }
   return { models, server: result.data.server };
 }

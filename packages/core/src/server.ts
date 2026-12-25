@@ -6,7 +6,21 @@ import { createAdaptorServer, type HttpBindings } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { CHAT_HEADERS, CHAT_PAGE } from "./chat.js";
-import { sendChat, type Target } from "./provider.js";
+import { LOGO } from "./logo.js";
+import { reachable, sendChat, type Target } from "./provider.js";
+
+/** A finished request. Holds no content, key or query. */
+export interface RequestLog {
+  path: string;
+  /** With a fallback also what failed, as in `fast 503 > cloud`. Undefined when no known model was requested. */
+  model?: string;
+  /** Undefined when the client left before any answer. */
+  status?: number;
+  interrupted: boolean;
+  /** Until the first part of the answer. */
+  firstMs: number;
+  totalMs: number;
+}
 
 export interface GatewayOptions {
   /** Gateway model name to provider. */
@@ -18,7 +32,7 @@ export interface GatewayOptions {
   key?: string;
   /** Serves the chat page at /chat. */
   chat?: boolean;
-  log?: (line: string) => void;
+  log?: (request: RequestLog) => void;
 }
 
 export interface Gateway {
@@ -46,7 +60,7 @@ function fail(c: Context, status: 400 | 401 | 403 | 404 | 413 | 415 | 500 | 502,
 }
 
 /** The provider's stream, except that a break closes the client connection instead of raising an error. */
-function relay(source: ReadableStream<Uint8Array>, onBreak: () => void): ReadableStream<Uint8Array> {
+function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: () => void): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   return new ReadableStream<Uint8Array>(
     {
@@ -54,7 +68,10 @@ function relay(source: ReadableStream<Uint8Array>, onBreak: () => void): Readabl
         try {
           const { done, value } = await reader.read();
           if (done) controller.close();
-          else controller.enqueue(value);
+          else {
+            onData();
+            controller.enqueue(value);
+          }
         } catch {
           /* @info - the server adapter prints errors it sees, and these can contain part of the completion */
           onBreak();
@@ -67,25 +84,37 @@ function relay(source: ReadableStream<Uint8Array>, onBreak: () => void): Readabl
 }
 
 function createApp({ models, key, chat, log }: GatewayOptions) {
-  const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string } }>();
+  const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number } }>();
   const keyHash = key ? sha256(key) : undefined;
 
   app.onError((_, c) => fail(c, 500, "internal_error", "Yeti hit an unexpected error"));
   app.notFound((c) => fail(c, 404, "not_found", `No route for ${c.req.method} ${c.req.path}`));
 
   app.get("/health", (c) => c.json({ status: "ok" }));
-  if (chat) app.get("/chat", (c) => c.html(CHAT_PAGE, 200, CHAT_HEADERS));
 
-  app.use("/v1/chat/completions", async (c, next) => {
-    const { outgoing } = c.env;
+  app.use(async (c, next) => {
+    const { incoming, outgoing } = c.env;
     const start = performance.now();
     outgoing.once("close", () => {
-      const status = outgoing.headersSent ? outgoing.statusCode : "-";
-      const interrupted = outgoing.writableFinished ? "" : " interrupted";
-      log?.(`${c.get("model") ?? "unknown"} ${status}${interrupted} ${Math.round(performance.now() - start)}ms`);
+      const end = performance.now();
+      log?.({
+        /* @info - the raw path, because the decoded one can hold codes that control a terminal */
+        path: (incoming.url ?? "")
+          .replace(/^https?:\/\/[^/?#]*/i, "")
+          .replace(/[?#].*/s, "")
+          .replace(/[^\x21-\x7e]/g, "?")
+          .slice(0, 200),
+        model: c.get("model"),
+        status: outgoing.headersSent ? outgoing.statusCode : undefined,
+        interrupted: !outgoing.writableFinished,
+        firstMs: Math.round((c.get("firstAt") ?? end) - start),
+        totalMs: Math.round(end - start),
+      });
     });
     return next();
   });
+
+  if (chat) app.get("/chat", (c) => c.html(CHAT_PAGE, 200, CHAT_HEADERS));
 
   app.use("/v1/*", async (c, next) => {
     if (keyHash) {
@@ -99,6 +128,8 @@ function createApp({ models, key, chat, log }: GatewayOptions) {
     }
     return next();
   });
+
+  app.get("/favicon.ico", (c) => c.body(LOGO, 200, { "content-type": "image/svg+xml" }));
 
   app.get("/v1/models", (c) =>
     c.json({
@@ -128,26 +159,47 @@ function createApp({ models, key, chat, log }: GatewayOptions) {
       if (!("model" in body) || typeof body.model !== "string") {
         return fail(c, 400, "missing_model", "'model' is required and must be a string");
       }
-      const target = models.get(body.model);
-      if (!target) {
+      const { signal } = c.req.raw;
+      const requested = models.get(body.model);
+      if (!requested) {
         return fail(c, 404, "model_not_found", `Unknown model '${body.model}'. Available: ${[...models.keys()].join(", ")}`);
       }
-      c.set("model", body.model);
+      let name = body.model;
+      let target: Target = requested;
+      c.set("model", name);
 
-      const upstreamBody = JSON.stringify({ ...body, model: target.model });
-      let upstream: Response;
-      try {
-        upstream = await sendChat(target, upstreamBody, c.req.raw.signal);
-      } catch {
+      const headers = new Headers();
+      let upstream: Response | undefined;
+      for (let failed = ""; ; ) {
+        const fallback = models.get(target.fallback ?? "");
+        if (!fallback || (await reachable(target, signal))) {
+          upstream = await sendChat(target, JSON.stringify({ ...body, model: target.model }), signal).catch(() => undefined);
+        }
+        if (failed || fallback) headers.set("x-yeti-model", encodeURI(name.replace(/\p{Cs}/gu, "?")));
+        /* @info - other errors, such as a wrong key, go to the app: a fallback would hide the mistake */
+        const works = upstream && upstream.status !== 429 && upstream.status < 500;
+        if (works || !fallback || signal.aborted) break;
+
+        failed += `${name} ${upstream?.status ?? "unreachable"} > `;
+        void upstream?.body?.cancel().catch(() => {});
+        upstream = undefined;
+        name = target.fallback!;
+        target = fallback;
+        c.set("model", failed + name);
+      }
+      if (!upstream) {
         const { origin } = new URL(target.baseUrl);
         return fail(c, 502, "upstream_unreachable", `No answer from the provider at ${origin}. Is it running?`);
       }
-      const headers = new Headers();
       for (const name of ["content-type", "retry-after"]) {
         const value = upstream.headers.get(name);
         if (value) headers.set(name, value);
       }
-      const stream = upstream.body && relay(upstream.body, () => c.env.outgoing.destroy());
+      const stream = upstream.body && relay(
+        upstream.body,
+        () => c.get("firstAt") ?? c.set("firstAt", performance.now()),
+        () => c.env.outgoing.destroy(),
+      );
       return new Response(stream, { status: upstream.status, headers });
     },
   );

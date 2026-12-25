@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer, request, STATUS_CODES, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
-import { startGateway, type GatewayOptions } from "../src/index.js";
+import { startGateway, type GatewayOptions, type RequestLog } from "../src/index.js";
 
 type Received = { path?: string; headers: IncomingHttpHeaders; body: any };
 const cleanups: (() => unknown)[] = [];
@@ -29,7 +30,7 @@ async function fakeProvider(reply: (res: ServerResponse) => void = (res) => res.
 }
 
 async function gateway(baseUrl: string, options: Partial<GatewayOptions> = {}) {
-  const logs: string[] = [];
+  const logs: RequestLog[] = [];
   const running = await startGateway({
     models: new Map([
       ["ollama/llama3.1", { baseUrl, model: "llama3.1" }],
@@ -37,7 +38,7 @@ async function gateway(baseUrl: string, options: Partial<GatewayOptions> = {}) {
     ]),
     host: "127.0.0.1",
     port: 0,
-    log: (line) => logs.push(line),
+    log: (entry) => logs.push(entry),
     ...options,
   });
   cleanups.push(() => running.stop());
@@ -105,7 +106,7 @@ test("cancels the provider request when the client disconnects", async () => {
   expect(closed).not.toHaveBeenCalled();
   client.abort();
   await vi.waitFor(() => expect(closed).toHaveBeenCalled());
-  await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ollama\/llama3\.1 200 interrupted \d+ms$/)]));
+  await vi.waitFor(() => expect(logs).toEqual([expect.objectContaining({ model: "ollama/llama3.1", status: 200, interrupted: true })]));
 });
 
 test("cancels the provider request when the client leaves before any answer", async () => {
@@ -121,7 +122,7 @@ test("cancels the provider request when the client leaves before any answer", as
   client.abort();
   await pending;
   await vi.waitFor(() => expect(closed).toHaveBeenCalled());
-  await vi.waitFor(() => expect(logs).toEqual([expect.stringMatching(/^ollama\/llama3\.1 - interrupted \d+ms$/)]));
+  await vi.waitFor(() => expect(logs).toEqual([expect.objectContaining({ model: "ollama/llama3.1", status: undefined, interrupted: true })]));
 });
 
 test("never prints a broken provider stream", async () => {
@@ -210,11 +211,28 @@ test("serves the chat page only when asked, and it can run only its own script",
   const inline = (tag: string) => html.match(new RegExp(`(?<=<${tag}>)[^]*(?=</${tag}>)`))![0];
   const hash = (tag: string) => `'sha256-${createHash("sha256").update(inline(tag)).digest("base64")}'`;
   expect(res.headers.get("content-security-policy")).toBe(
-    `default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self'; ` +
+    `default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self'; img-src 'self'; ` +
       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   );
   expect(() => new Function(inline("script"))).not.toThrow();
   expect((await fetch(`${url}/v1/models`)).status).toBe(401);
+});
+
+test("serves the icon without the chat page", async () => {
+  const { url } = await gateway(DEAD);
+  expect((await fetch(`${url}/favicon.ico`)).status).toBe(200);
+});
+
+test("uses the README logo as the icon and in the chat page", async () => {
+  const logo = readFileSync(new URL("../../../docs/assets/logo.svg", import.meta.url), "utf8").trim();
+  const { url } = await gateway("http://127.0.0.1:1/v1", { chat: true, key: "fake-gateway-key" });
+  const icon = await fetch(`${url}/favicon.ico`);
+  expect(icon.status).toBe(200);
+  expect(icon.headers.get("content-type")).toBe("image/svg+xml");
+  expect(await icon.text()).toBe(logo);
+  const html = await (await fetch(`${url}/chat`)).text();
+  expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.ico">');
+  expect(html).toContain(logo.match(/<path [^>]+>/)![0]);
 });
 
 test("requires the gateway key on every /v1 route", async () => {
@@ -275,8 +293,12 @@ test("logs model, status and time, but no content or key", async () => {
   await (await chat(hello, { authorization: "Bearer client-secret" })).text();
   await (await chat({ model: "made-up\nname" })).text();
   await vi.waitFor(() => expect(logs).toHaveLength(2));
-  expect(logs[0]).toMatch(/^ollama\/llama3\.1 200 \d+ms$/);
-  expect(logs[1]).toMatch(/^unknown 404 \d+ms$/);
+  const path = "/v1/chat/completions";
+  const times = { firstMs: expect.any(Number), totalMs: expect.any(Number) };
+  expect(logs).toEqual([
+    { path, model: "ollama/llama3.1", status: 200, interrupted: false, ...times },
+    { path, model: undefined, status: 404, interrupted: false, ...times },
+  ]);
 });
 
 test("logs rejected and failed requests the same way", async () => {
@@ -285,8 +307,44 @@ test("logs rejected and failed requests the same way", async () => {
   await vi.waitFor(() => expect(logs).toHaveLength(1));
   await (await chat({ ...hello, model: "openai/gpt" }, { authorization: "Bearer fake-gateway-key" })).text();
   await vi.waitFor(() => expect(logs).toHaveLength(2));
-  expect(logs[0]).toMatch(/^unknown 401 \d+ms$/);
-  expect(logs[1]).toMatch(/^openai\/gpt 502 \d+ms$/);
+  expect(logs).toMatchObject([
+    { model: undefined, status: 401 },
+    { model: "openai/gpt", status: 502 },
+  ]);
+});
+
+test("logs every path but /health, as it was sent and without the query", async () => {
+  const { url, logs } = await gateway("http://127.0.0.1:1/v1");
+  for (const path of ["/health", "/v1/models?key=fake-secret", "/nope/%1b%5b2J?a"]) await (await fetch(url + path)).text();
+  await vi.waitFor(() => expect(logs).toHaveLength(2));
+  expect(logs).toMatchObject([
+    { path: "/v1/models", status: 200 },
+    { path: "/nope/%1b%5b2J", status: 404 },
+  ]);
+
+  /* Forms that fetch cannot send */
+  const { port } = new URL(url);
+  for (const path of ["http://user:fake-secret@pi/v1/models", "/v1/models#key=fake-secret", `/${"x".repeat(5000)}`]) {
+    const [res] = await once(request({ port, path, headers: { host: "localhost" } }).end(), "response");
+    res.resume();
+  }
+  await vi.waitFor(() => expect(logs).toHaveLength(5));
+  expect(logs.slice(2, 4).map(({ path }) => path)).toEqual(["/v1/models", "/v1/models"]);
+  expect(logs[4]!.path).toHaveLength(200);
+});
+
+test("logs when a streamed answer started and when it ended", async () => {
+  const provider = await fakeProvider((res) => {
+    res.writeHead(200);
+    res.flushHeaders();
+    setTimeout(() => res.write("data: 1\n\n"), 100);
+    setTimeout(() => res.end("data: 2\n\n"), 300);
+  });
+  const { chat, logs } = await gateway(provider.baseUrl);
+  await (await chat({ ...hello, stream: true })).text();
+  await vi.waitFor(() => expect(logs).toHaveLength(1));
+  expect(logs[0]!.firstMs).toBeGreaterThan(80);
+  expect(logs[0]!.totalMs - logs[0]!.firstMs).toBeGreaterThan(120);
 });
 
 test("reports a port that is in use", async () => {
@@ -294,4 +352,140 @@ test("reports a port that is in use", async () => {
   await expect(gateway("http://127.0.0.1:1/v1", { port: Number(new URL(url).port) })).rejects.toMatchObject({
     code: "EADDRINUSE",
   });
+});
+
+const DEAD = "http://127.0.0.1:1/v1";
+const answer = (status: number, body = "{}") => (res: ServerResponse) => void res.writeHead(status, { "content-type": "application/json" }).end(body);
+
+/** `fast` at the first address, then `cloud` at the second one. */
+async function pair(first: string, second: string) {
+  const models = new Map([
+    ["fast", { baseUrl: first, model: "small", apiKey: "fake-first-key", fallback: "cloud" }],
+    ["cloud", { baseUrl: second, model: "large", apiKey: "fake-second-key" }],
+  ]);
+  const running = await gateway(first, { models });
+  const ask = (more = {}) => running.chat({ ...hello, model: "fast", ...more });
+  return { ...running, ask };
+}
+
+test.each([429, 500, 502, 503, 504])("moves to the fallback on %i, with its own model name and key", async (status) => {
+  const first = await fakeProvider(answer(status));
+  const second = await fakeProvider(answer(200, '{"from":"cloud"}'));
+  const { ask, logs } = await pair(first.baseUrl, second.baseUrl);
+  const res = await ask();
+  expect(res.status).toBe(200);
+  expect(res.headers.get("x-yeti-model")).toBe("cloud");
+  expect(await res.text()).toBe('{"from":"cloud"}');
+  expect(first.received).toHaveLength(1);
+  expect(first.received[0]!.headers.authorization).toBe("Bearer fake-first-key");
+  expect(second.received).toMatchObject([{ body: { ...hello, model: "large" }, headers: { authorization: "Bearer fake-second-key" } }]);
+  expect(JSON.stringify(second.received)).not.toContain("fake-first-key");
+  await vi.waitFor(() => expect(logs).toMatchObject([{ model: `fast ${status} > cloud`, status: 200 }]));
+  await (await ask()).text();
+  expect(first.received, "asked first again").toHaveLength(2);
+});
+
+test("moves to the fallback when the first model is down or hangs up, also for a stream", async () => {
+  const second = await fakeProvider((res) => res.writeHead(200, { "content-type": "text/event-stream" }).end("data: hi\n\n"));
+  const hangsUp = await fakeProvider((res) => res.destroy());
+  for (const first of [DEAD, "http://nope.invalid/v1", hangsUp.baseUrl]) {
+    const { ask, logs } = await pair(first, second.baseUrl);
+    expect(await (await ask({ stream: true })).text()).toBe("data: hi\n\n");
+    await vi.waitFor(() => expect(logs).toMatchObject([{ model: "fast unreachable > cloud", status: 200 }]));
+  }
+});
+
+test("does not cut off a model that is slow to answer", async () => {
+  const first = await fakeProvider((res) => void setTimeout(() => res.end('{"from":"fast"}'), 3300));
+  const second = await fakeProvider();
+  const { ask } = await pair(first.baseUrl, second.baseUrl);
+  const res = await ask();
+  expect(await res.text()).toBe('{"from":"fast"}');
+  expect(res.headers.get("x-yeti-model")).toBe("fast");
+  expect(second.received).toEqual([]);
+}, 10_000);
+
+test.each([200, 302, 400, 401, 403, 404])("returns %i from the first model unchanged", async (status) => {
+  const first = await fakeProvider(answer(status, '{"from":"fast"}'));
+  const second = await fakeProvider();
+  const { url } = await pair(first.baseUrl, second.baseUrl);
+  const init = { method: "POST", headers: { "content-type": "application/json" }, body: '{"model":"fast"}', redirect: "manual" } as const;
+  const res = await fetch(`${url}/v1/chat/completions`, init);
+  expect(res.status).toBe(status);
+  expect(await res.text()).toBe('{"from":"fast"}');
+  expect(second.received).toEqual([]);
+});
+
+test("never joins two answers when a stream breaks", async () => {
+  const first = await fakeProvider((res) => void res.writeHead(200).write("data: 1\n\n", () => setTimeout(() => res.destroy(), 50)));
+  const second = await fakeProvider();
+  const { ask } = await pair(first.baseUrl, second.baseUrl);
+  await expect((await ask({ stream: true })).text()).rejects.toThrow();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(second.received).toEqual([]);
+});
+
+test("stops reading a failed answer that never ends", async () => {
+  const closed = vi.fn();
+  const first = await fakeProvider((res) => void res.on("close", closed).writeHead(503).write("busy"));
+  const second = await fakeProvider();
+  const { ask } = await pair(first.baseUrl, second.baseUrl);
+  expect((await ask()).status).toBe(200);
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+});
+
+test("does not ask the fallback after the client has left", async () => {
+  const first = await fakeProvider(() => {});
+  const second = await fakeProvider();
+  const { chat, logs } = await pair(first.baseUrl, second.baseUrl);
+  const client = new AbortController();
+  const res = chat({ ...hello, model: "fast" }, {}, client.signal).catch(() => {});
+  await vi.waitFor(() => expect(first.received).toHaveLength(1));
+  client.abort();
+  await res;
+  await vi.waitFor(() => expect(logs).toMatchObject([{ model: "fast", interrupted: true }]));
+  expect(second.received).toEqual([]);
+});
+
+test("follows several fallbacks, and returns the last failure when all fail", async () => {
+  const busy = await fakeProvider(answer(503));
+  const last = await fakeProvider(answer(500, '{"from":"last"}'));
+  const models = new Map([
+    ["a", { baseUrl: DEAD, model: "a", fallback: "b" }],
+    ["b", { baseUrl: busy.baseUrl, model: "b", fallback: "c" }],
+    ["c", { baseUrl: last.baseUrl, model: "c" }],
+  ]);
+  const { chat, logs } = await gateway(DEAD, { models });
+  const res = await chat({ ...hello, model: "a" });
+  expect(res.status).toBe(500);
+  expect(await res.text()).toBe('{"from":"last"}');
+  await vi.waitFor(() => expect(logs).toMatchObject([{ model: "a unreachable > b 503 > c", status: 500 }]));
+
+  const down = await pair(DEAD, DEAD);
+  const none = await down.ask();
+  expect(none.status).toBe(502);
+  expect(await errorCode(none)).toBe("upstream_unreachable");
+});
+
+test("names an answering model that a header cannot hold as it is", async () => {
+  const { baseUrl } = await fakeProvider();
+  const models = new Map([
+    ["ollama/a:1", { baseUrl: DEAD, model: "a", fallback: "modèle" }],
+    ["modèle", { baseUrl, model: "b" }],
+    ["odd\ud800", { baseUrl, model: "c", fallback: "modèle" }],
+  ]);
+  const { chat } = await gateway(DEAD, { models });
+  expect((await chat({ ...hello, model: "odd\ud800" })).status).toBe(200);
+  const res = await chat({ ...hello, model: "ollama/a:1" });
+  expect(res.status).toBe(200);
+  expect(res.headers.get("x-yeti-model")).toBe("mod%C3%A8le");
+});
+
+test("without a fallback, nothing changes", async () => {
+  const first = await fakeProvider(answer(503));
+  const { chat, logs } = await gateway(first.baseUrl);
+  const res = await chat(hello);
+  expect(res.status).toBe(503);
+  expect(res.headers.has("x-yeti-model")).toBe(false);
+  await vi.waitFor(() => expect(logs).toMatchObject([{ model: "ollama/llama3.1", status: 503 }]));
 });
