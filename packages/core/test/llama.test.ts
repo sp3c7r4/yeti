@@ -207,6 +207,12 @@ test("stops llama-server when a script starts it, also when it ignores SIGTERM",
   }
 });
 
+test("a model file can have a time limit", async () => {
+  const { chat } = await start([["a", { file: "/a.gguf", timeout: 0.2 }]]);
+  const res = await chat({ model: "a", say: "nothing" });
+  expect([res.status, ((await res.json()) as any).error.code]).toEqual([504, "upstream_timeout"]);
+});
+
 test("another program that takes the port after a crash gets no prompt", async () => {
   const cloud = createServer((_, res) => res.end('{"from":"cloud"}')).listen(0, "127.0.0.1");
   await once(cloud, "listening");
@@ -218,6 +224,7 @@ test("another program that takes the port after a crash gets no prompt", async (
   const { chat, inspect, warnings } = await start(models, { llama: program });
   const { args } = await inspect("a");
   await chat({ model: "b", say: "die" });
+  await vi.waitFor(() => expect(warnings).toHaveLength(1), 3000);
   let seen = 0;
   const other = createServer((_, res) => (seen++, res.end("{}")));
   cleanups.push(() => other.close());
@@ -228,7 +235,6 @@ test("another program that takes the port after a crash gets no prompt", async (
   expect(await (await chat({ model: "a" })).json()).toEqual({ from: "cloud" });
   expect((await chat({ model: "b" })).status).toBe(502);
   expect(seen).toBe(0);
-  await vi.waitFor(() => expect(warnings).toHaveLength(1), 3000);
 });
 
 test("passes on another provider's error without asking again", async () => {

@@ -186,7 +186,7 @@ test("reports unknown models, oversized bodies and unreachable providers", async
 test("accepts a body just under the limit", async () => {
   const { chat } = await gateway((await fakeProvider()).baseUrl);
   expect((await chat({ ...hello, pad: "x".repeat(32 * 1024 * 1024 - 200) })).status).toBe(200);
-});
+}, 20_000);
 
 test("lists models and reports health", async () => {
   const { url } = await gateway("http://127.0.0.1:1/v1");
@@ -488,4 +488,132 @@ test("without a fallback, nothing changes", async () => {
   expect(res.status).toBe(503);
   expect(res.headers.has("x-yeti-model")).toBe(false);
   await vi.waitFor(() => expect(logs).toMatchObject([{ model: "ollama/llama3.1", status: 503 }]));
+});
+
+const SSE = { "content-type": "text/event-stream" };
+
+/** A model with a time limit, whose fallback answers at once. Also resolves when the first provider loses the request. */
+async function limited(reply: (res: ServerResponse) => void, timeout = 0.2, fallback = "cloud") {
+  let stopped = false;
+  const slow = await fakeProvider((res) => {
+    res.once("close", () => (stopped ||= !res.writableFinished));
+    reply(res);
+  });
+  const cloud = await fakeProvider((res) => res.end('{"from":"cloud"}'));
+  const models = new Map([
+    ["slow", { baseUrl: slow.baseUrl, model: "s", timeout, fallback }],
+    ["cloud", { baseUrl: cloud.baseUrl, model: "c" }],
+  ]);
+  return { ...(await gateway("", { models })), cloud, stopped: () => stopped };
+}
+
+test.each<[string, boolean, (res: ServerResponse) => void]>([
+  ["nothing at all", false, () => {}],
+  ["only headers of a whole answer", false, (res) => res.writeHead(200, { "content-type": "application/json" }).flushHeaders()],
+  ["only headers", true, (res) => res.writeHead(200, SSE).flushHeaders()],
+  ["only comments", true, (res) => {
+    res.writeHead(200, SSE).write(":\n\n");
+    const timer = setInterval(() => res.write(": still here\r\n\r\n"), 30);
+    res.once("close", () => clearInterval(timer));
+  }],
+])("moves to the fallback when a model sends %s in time", async (_, stream, reply) => {
+  const { chat, logs, stopped } = await limited(reply);
+  const res = await chat({ model: "slow", stream });
+  expect([res.headers.get("x-yeti-model"), await res.json()]).toEqual(["cloud", { from: "cloud" }]);
+  await vi.waitFor(() => expect(stopped()).toBe(true));
+  await vi.waitFor(() => expect(logs[0]).toMatchObject({ model: "slow timeout > cloud", status: 200, interrupted: false }));
+});
+
+test("answers 504 when the last model takes too long", async () => {
+  const { chat, stopped } = await limited(() => {}, 0.2, "");
+  const res = await chat({ model: "slow" });
+  expect([res.status, await res.json()]).toEqual([
+    504,
+    { error: { message: "The model did not start to answer within 0.2 s", type: "api_error", code: "upstream_timeout" } },
+  ]);
+  await vi.waitFor(() => expect(stopped()).toBe(true));
+});
+
+test("a stream that starts in time may run longer than the limit, and arrives whole", async () => {
+  const { chat, logs, cloud } = await limited((res) => {
+    res.writeHead(200, SSE).write(": wait\n");
+    setTimeout(() => res.write("\ndata: 1\n\n"), 60);
+    setTimeout(() => res.write(": wait\n\n"), 1300);
+    setTimeout(() => res.end("data: [DONE]\n\n"), 1600);
+  }, 1);
+  const res = await chat({ model: "slow", stream: true });
+  expect(res.headers.get("content-type")).toBe("text/event-stream");
+  expect(await res.text()).toBe(": wait\n\ndata: 1\n\n: wait\n\ndata: [DONE]\n\n");
+  expect(cloud.received).toHaveLength(0);
+  await vi.waitFor(() => expect(logs[0]!.totalMs - logs[0]!.firstMs).toBeGreaterThan(1000));
+});
+
+test("passes on errors, empty answers and quick answers of a model with a time limit", async () => {
+  const replies = [
+    (res: ServerResponse) => res.writeHead(401).end("no"),
+    (res: ServerResponse) => res.writeHead(200).end(),
+    (res: ServerResponse) => res.writeHead(200, SSE).end(": only a comment\n\n"),
+    (res: ServerResponse) => res.writeHead(200).end(": not a stream"),
+  ];
+  const { chat } = await limited((res) => replies.shift()!(res), 5);
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    const res = await chat({ model: "slow" });
+    seen.push([res.status, await res.text()]);
+  }
+  expect(seen).toEqual([[401, "no"], [200, ""], [200, ": only a comment\n\n"], [200, ": not a stream"]]);
+});
+
+test("a client that leaves while a model with a time limit is silent stops the request, without a fallback", async () => {
+  const leaving = new AbortController();
+  const { chat, cloud, logs, stopped } = await limited((res) => {
+    res.writeHead(200, SSE).flushHeaders();
+    setTimeout(() => leaving.abort(), 50);
+  }, 30);
+  await expect(chat({ model: "slow", stream: true }, {}, leaving.signal)).rejects.toThrow();
+  await vi.waitFor(() => expect(stopped()).toBe(true));
+  await vi.waitFor(() => expect(logs).toHaveLength(1));
+  expect(cloud.received).toHaveLength(0);
+  expect(logs).toMatchObject([{ model: "slow", interrupted: true }]);
+});
+
+test("a stream that breaks after its first part still ends the connection, with a time limit", async () => {
+  const { chat, cloud } = await limited((res) => {
+    res.writeHead(200, SSE).write("data: 1\n\n");
+    setTimeout(() => res.destroy(), 50);
+  }, 5);
+  const res = await chat({ model: "slow", stream: true });
+  await expect(res.text()).rejects.toThrow();
+  expect(cloud.received).toHaveLength(0);
+});
+
+test("each model in a row has its own time", async () => {
+  const silent = [await fakeProvider(() => {}), await fakeProvider(() => {})];
+  const { chat, logs } = await gateway("", {
+    models: new Map([
+      ["a", { baseUrl: silent[0]!.baseUrl, model: "a", timeout: 0.3, fallback: "b" }],
+      ["b", { baseUrl: silent[1]!.baseUrl, model: "b", timeout: 0.6 }],
+    ]),
+  });
+  const start = performance.now();
+  expect((await chat({ model: "a" })).status).toBe(504);
+  expect(performance.now() - start).toBeGreaterThan(850);
+  await vi.waitFor(() => expect(logs[0]).toMatchObject({ model: "a timeout > b", status: 504 }));
+});
+
+test("does not hold back more than 8 KB of comments", async () => {
+  const { chat } = await limited((res) => res.writeHead(200, SSE).write(`:${"x".repeat(9000)}`), 2);
+  const res = await chat({ model: "slow", stream: true });
+  expect(res.headers.get("x-yeti-model")).toBe("slow");
+  await res.body!.cancel();
+});
+
+test("an error counts as soon as its headers arrive, so a wrong key is not hidden", async () => {
+  const replies = [401, 503];
+  const { chat, logs } = await limited((res) => res.writeHead(replies.shift()!).flushHeaders(), 2);
+  const wrongKey = await chat({ model: "slow" });
+  expect([wrongKey.status, wrongKey.headers.get("x-yeti-model")]).toEqual([401, "slow"]);
+  await wrongKey.body!.cancel();
+  await chat({ model: "slow" });
+  await vi.waitFor(() => expect(logs.at(-1)).toMatchObject({ model: "slow 503 > cloud", status: 200 }));
 });

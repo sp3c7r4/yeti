@@ -67,7 +67,7 @@ test("the local models example works", async () => {
   const text = readFileSync(fileURLToPath(new URL("../../../examples/local-models.yaml", import.meta.url)), "utf8");
   writeFileSync(join(folder, "models/qwen2.5-0.5b.gguf"), "");
   const { models, llama } = await load(text, { PATH: folder });
-  expect(models.get("qwen")).toEqual({ file: `${folder}/models/qwen2.5-0.5b.gguf`, context: 8192, fallback: "ollama/llama3.1" });
+  expect(models.get("qwen")).toEqual({ file: `${folder}/models/qwen2.5-0.5b.gguf`, context: 8192, timeout: 60, fallback: "ollama/llama3.1" });
   expect(llama).toBe(`${folder}/llama-server`);
   expect((await load(text.replace("# llama: /opt/llama.cpp/", "llama: "))).llama).toBe(`${folder}/llama-server`);
 });
@@ -75,18 +75,23 @@ test("the local models example works", async () => {
 test("model files are found from the folder of the config file", async () => {
   const yaml = `llama: llama-server
 models:
-  - {name: qwen, file: models/qwen.gguf, context: 8192, fallback: ollama/a}
+  - {name: qwen, file: models/qwen.gguf, context: 8192, timeout: 60, fallback: ollama/a}
   - {name: b, file: a b.gguf}
   - {name: ollama/a}
 `;
   const { models, llama } = await load(yaml);
   expect([...models]).toEqual([
-    ["qwen", { file: `${folder}/models/qwen.gguf`, context: 8192, fallback: "ollama/a" }],
+    ["qwen", { file: `${folder}/models/qwen.gguf`, context: 8192, timeout: 60, fallback: "ollama/a" }],
     ["b", { file: `${folder}/a b.gguf` }],
     ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", model: "a" }],
   ]);
   expect(llama).toBe(`${folder}/llama-server`);
   expect((await load(yaml.replace(/^llama.*\n/, ""), { PATH: folder })).llama).toBe(`${folder}/llama-server`);
+});
+
+test("any model can have a time limit", async () => {
+  const { models } = await load("models:\n  - {name: ollama/a, timeout: 1}\n  - {name: b, url: http://pi, timeout: 3600}\n  - {name: ollama/c}\n");
+  expect([...models.values()].map(({ timeout }) => timeout)).toEqual([1, 3600, undefined]);
 });
 
 test("models can fall back to each other in a row, in any order", async () => {
@@ -184,6 +189,10 @@ test.each([
   ["models:\n  - name: 4\n", NAME],
   ['models:\n  - name: ""\n', NAME],
   [`${ONE}    model: 4\n`, "models[0].model must be text without spaces, such as ollama/llama3.1"],
+  ...["0", "-1", "1.5", "3601", '"60"', ""].map((value) => [
+    `${ONE}    timeout: ${value}\n`,
+    "models[0].timeout must be a whole number of seconds from 1 to 3600",
+  ]),
   [chain("a: nope"), "models[0].fallback must be the name of another model in this file"],
   [chain("a: a"), "models[0].fallback leads back to the same model"],
   [chain("a: b", "b: c", "c: b"), "models[1].fallback leads back to the same model"],

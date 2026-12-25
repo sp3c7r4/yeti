@@ -83,6 +83,6 @@ Routing in core, config field, startup screen, then the example and README.
 - **AC6:** a real run: Ollama model first, stopped server, answer from the fallback, and back again.
 
 Not covered: a program that accepts the connection but never answers, such as a frozen Ollama. The app waits, as it does
-now. The README says so, and an optional time limit is in the Backlog.
+now. The later change `answer-timeout` adds an optional time limit for this.
 
 Review: fresh context, because this touches routing, streaming, keys and the config format.

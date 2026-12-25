@@ -113,6 +113,7 @@ Not covered: a model too large for the graphics card, a Raspberry Pi, and builds
 
 ## After the review
 
-- While the router is down, its address is empty, so no prompt goes to a program that is not checked.
+- While the router is down, its address is empty, so no prompt goes to a program that is not checked. Known gap: the few
+  milliseconds between a crash and the moment Yeti hears of it.
 - When clients leave during a swap, llama.cpp answers the next request with 400 `model name=... is not running`. Yeti asks once
   more, and then counts it as 503, so the fallback answers.

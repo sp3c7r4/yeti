@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
+None. v0.3.0 will hold everything after `anthropic` in the list below.
 
 ## Backlog
 
@@ -18,7 +18,6 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 - Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.
 - Test Bun's `--smol` for lower memory use under load.
 - Mark a provider that breaks midway in the log, apart from a client that leaves.
-- Optional time limit until the first part of an answer, so a frozen model also moves to its fallback.
 - When usage is counted, mark requests answered by a fallback.
 - Installer: show progress, and retry after a broken connection. A slow download is silent for minutes.
 - Test the ARM64 program on a real Raspberry Pi.
@@ -40,3 +39,4 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 | 2026-12-25 | `local-models`: Yeti runs model files through llama.cpp | tests on Bun, Node and the program, real llama.cpp b13710 with Qwen |
 | 2026-12-25 | `gpu-display`: the graphics card on the startup screen | tests on Bun, Node and the program, real GTX 1050 in a terminal |
 | 2026-12-25 | `model-table`: the models in a table on the startup screen | tests on Bun, Node and the program, real terminal |
+| 2026-12-25 | `answer-timeout`: a model that hangs moves to its fallback | tests on Bun, Node and the program, review, a paused real model |

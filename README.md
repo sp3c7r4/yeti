@@ -244,11 +244,12 @@ models:
 
 - **When it is used:** the first model is not running, its machine is off, it is too busy (429), or it has a server error
   (5xx). A wrong key or a missing model is shown to you instead, so a mistake never hides behind the fallback.
+- **For a model that hangs:** add `timeout: 60`, and Yeti moves on when the answer has not started within 60 seconds. Without
+  a fallback, your app gets a 504. A streamed answer can then take as long as it needs. Without streaming, the whole answer
+  has to be ready in that time, so choose a higher number. Loading a model counts too.
 - **It is your choice:** a fallback can send prompts from your machine to the cloud, and that can cost money. Without
   `fallback`, a prompt only ever goes to the model you asked for.
 - **You can see it:** the log shows `fast unreachable > cloud`, and the `x-yeti-model` header names the model that answered.
-- **Known gap:** a model that accepts the request but then freezes keeps your app waiting. Yeti cannot tell it from a slow
-  one yet.
 
 ## See how fast it is
 
@@ -305,6 +306,7 @@ put a reverse proxy in front of it on a network you do not trust.
 | `models[].url` | none | Another OpenAI-compatible server |
 | `models[].file` | none | A model file that Yeti runs. Not together with `model`, `url` or `key`. |
 | `models[].context` | `4096` | Tokens of conversation, for a `file` |
+| `models[].timeout` | no limit | Seconds to wait for the answer to start, from 1 to 3600 |
 | `models[].fallback` | none | The `name` of the model that answers when this one cannot |
 | `models[].key` | none | The key for that server, as `${NAME}` in capitals |
 

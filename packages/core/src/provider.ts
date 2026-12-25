@@ -10,6 +10,8 @@ export interface Target {
   apiKey?: string;
   /** The gateway name of the model that answers when this one cannot. Fallbacks must not form a circle. */
   fallback?: string;
+  /** Seconds to wait for the answer to start. No limit when missing. */
+  timeout?: number;
   /** Runs from a model file through llama.cpp. */
   local?: boolean;
 }

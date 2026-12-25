@@ -18,6 +18,7 @@ export interface LocalModel {
   file: string;
   /** Tokens of conversation it can hold. Default 4096. */
   context?: number;
+  timeout?: number;
   fallback?: string;
 }
 
@@ -98,11 +99,11 @@ export async function startLlama(
   const apiKey = randomBytes(32).toString("base64url");
   const targets = new Map<string, Target>();
   let preset = "version = 1\n";
-  for (const [name, { file, context = 4096, fallback }] of models) {
+  for (const [name, { file, context = 4096, timeout, fallback }] of models) {
     /* @info - the router changes some names, such as b:x to b:X, so it gets simple ones */
     const model = `${targets.size}-${name.replace(/[^\w.-]/g, "-")}`;
     preset += `[${model}]\nmodel = ${file}\nc = ${context}\n`;
-    targets.set(name, { baseUrl: "", model, apiKey, fallback, local: true });
+    targets.set(name, { baseUrl: "", model, apiKey, timeout, fallback, local: true });
   }
 
   const first = [...targets.values()][0]!.model;

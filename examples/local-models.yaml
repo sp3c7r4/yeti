@@ -8,6 +8,7 @@ models:
   - name: qwen
     file: models/qwen2.5-0.5b.gguf # from the folder of this file
     context: 8192 # tokens of conversation, 4096 when left out
+    timeout: 60 # seconds to wait for the answer to start, no limit when left out
     fallback: ollama/llama3.1 # answers when this model cannot
 
   - name: ollama/llama3.1

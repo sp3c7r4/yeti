@@ -38,6 +38,7 @@ const server = createServer(async (req, res) => {
     return res.writeHead(400).end(`{"error":{"code":400,"message":"model name=${model} is not running","type":"invalid_request_error"}}`);
   }
   if (say === "bad") return res.writeHead(400, { "content-type": "application/json" }).end('{"error":"bad"}');
+  if (say === "nothing") return;
   if (say === "die") process.exit(1);
   if (say === "fail") return res.writeHead(500).end();
   if (!stream) return res.end(JSON.stringify({ pid: process.pid, model, preset, folder: flag("--models-preset"), args: process.argv, env: process.env }));

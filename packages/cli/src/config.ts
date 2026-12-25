@@ -22,6 +22,7 @@ const path = (example: string) => {
 };
 
 const CONTEXT = { error: "must be a whole number of at least 256" };
+const TIMEOUT = { error: "must be a whole number of seconds from 1 to 3600" };
 const PORT = { error: "must be a whole number from 0 to 65535" };
 const MODELS = { error: "must list at least one model" };
 
@@ -54,6 +55,8 @@ const Model = settings("name: ollama/llama3.1", {
   file: path("models/qwen.gguf").optional(),
   /** Tokens of conversation, for a `file`. */
   context: z.int(CONTEXT).min(256, CONTEXT).optional(),
+  /** Seconds to wait for the answer to start. */
+  timeout: z.int(TIMEOUT).min(1, TIMEOUT).max(3600, TIMEOUT).optional(),
   /** The `name` of the model that answers when this one cannot. */
   fallback: text("cloud").optional(),
 });
@@ -100,13 +103,13 @@ function readModels(source: string, folder: string, env: Env) {
   if (!result.success) throw new Error(describe(result.error));
 
   const models = new Map<string, Target | LocalModel>();
-  for (const [index, { name, model: written, url, key, file, context, fallback }] of result.data.models.entries()) {
+  for (const [index, { name, model: written, url, key, file, context, timeout, fallback }] of result.data.models.entries()) {
     const place = `models[${index}]`;
     if (models.has(name)) throw new Error(`${place}.name '${name}' is already used`);
     if (file !== undefined) {
       if (written || url || key) throw new Error(`${place}.file cannot be combined with model, url or key`);
       try {
-        models.set(name, { file: modelFile(resolve(folder, file)), context, fallback });
+        models.set(name, { file: modelFile(resolve(folder, file)), context, timeout, fallback });
       } catch (error) {
         throw new Error(`${place}.file ${(error as Error).message}`);
       }
@@ -123,7 +126,7 @@ function readModels(source: string, folder: string, env: Env) {
       throw new Error(`${place}.${field} '${model}' must be ${providerNames()}, or have a url`);
     }
     if (typeof target === "string") throw new Error(`${place} needs ${target} to be set`);
-    models.set(name, { ...target, fallback });
+    models.set(name, { ...target, timeout, fallback });
   }
   for (const [index, { name, fallback }] of result.data.models.entries()) {
     const seen = new Set<string>();

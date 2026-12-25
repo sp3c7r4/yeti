@@ -61,7 +61,7 @@ function sha256(value: string): Buffer {
   return createHash("sha256").update(value).digest();
 }
 
-function fail(c: Context, status: 400 | 401 | 403 | 404 | 413 | 415 | 500 | 502, code: string, message: string) {
+function fail(c: Context, status: 400 | 401 | 403 | 404 | 413 | 415 | 500 | 502 | 504, code: string, message: string) {
   const type = status === 401 ? "authentication_error" : status >= 500 ? "api_error" : "invalid_request_error";
   return c.json({ error: { message, type, code } }, status);
 }
@@ -94,6 +94,39 @@ function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: 
     },
     { highWaterMark: 0 },
   );
+}
+
+const SSE_COMMENTS = /^(?:[\r\n]|:[^\r\n]*(?=[\r\n]|$))*$/;
+const MAX_COMMENT_BYTES = 8192;
+
+/**
+ * Resolves when the answer has started, with the same answer. The headers of a stream do not count, and neither do comments,
+ * which llama.cpp sends as a sign of life while it still reads the prompt.
+ */
+async function started(res: Response): Promise<Response> {
+  if (!res.body) return res;
+  const reader = res.body.getReader();
+  const isStream = res.headers.get("content-type")?.startsWith("text/event-stream");
+  const held: Uint8Array[] = [];
+  for (let text = ""; SSE_COMMENTS.test(text) && text.length < MAX_COMMENT_BYTES; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    held.push(value);
+    if (!isStream) break;
+    text += Buffer.from(value).toString("latin1");
+  }
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const { done, value } = held.length > 0 ? { done: false, value: held.shift() } : await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value!);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+  return new Response(body, { status: res.status, headers: res.headers });
 }
 
 /** Undefined when the provider cannot be reached. */
@@ -195,17 +228,25 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
 
       const headers = new Headers();
       let upstream: Response | undefined;
+      let late: boolean;
       for (let failed = ""; ; ) {
         const fallback = models.get(target.fallback ?? "");
-        if (target.baseUrl && (!fallback || (await reachable(target, signal)))) {
-          upstream = await ask(target, JSON.stringify({ ...body, model: target.model }), signal);
+        const limit = new AbortController();
+        const timer = target.timeout && setTimeout(() => limit.abort(), target.timeout * 1000);
+        const either = timer ? AbortSignal.any([signal, limit.signal]) : signal;
+        if (target.baseUrl && (!fallback || (await reachable(target, either)))) {
+          upstream = await ask(target, JSON.stringify({ ...body, model: target.model }), either);
+          if (timer && upstream?.ok) upstream = await started(upstream).catch(() => undefined);
         }
+        clearTimeout(timer);
+        late = limit.signal.aborted;
+        if (late) upstream = undefined;
         if (failed || fallback) headers.set("x-yeti-model", encodeURI(name.replace(/\p{Cs}/gu, "?")));
         /* @info - other errors, such as a wrong key, go to the app: a fallback would hide the mistake */
         const works = upstream && upstream.status !== 429 && upstream.status < 500;
         if (works || !fallback || signal.aborted) break;
 
-        failed += `${name} ${upstream?.status ?? "unreachable"} > `;
+        failed += `${name} ${late ? "timeout" : (upstream?.status ?? "unreachable")} > `;
         void upstream?.body?.cancel().catch(() => {});
         upstream = undefined;
         name = target.fallback!;
@@ -213,6 +254,7 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
         c.set("model", failed + name);
       }
       if (!upstream) {
+        if (late) return fail(c, 504, "upstream_timeout", `The model did not start to answer within ${target.timeout} s`);
         if (target.local) return fail(c, 502, "upstream_unreachable", "The local model server stopped. Yeti is starting it again.");
         const { origin } = new URL(target.baseUrl);
         return fail(c, 502, "upstream_unreachable", `No answer from the provider at ${origin}. Is it running?`);
