@@ -78,6 +78,7 @@ Open http://127.0.0.1:8080/chat and say hello.
 
 - **What it does:** the [script](install.sh) downloads the latest [release](https://github.com/sp3c7r4/yeti/releases),
   checks it, and puts one program at `~/.local/bin/yeti`. It does not need root.
+- **A weak connection:** the script continues a broken download by itself.
 - **Update:** run the same command again.
 - **Remove:** delete `~/.local/bin/yeti`.
 - **The terminal cannot find `yeti`:** open a new terminal. If that does not help, add `~/.local/bin` to your `PATH`.

@@ -23,12 +23,20 @@ beforeEach(() => {
   command("release/yeti", "echo 9.9.9");
   command("fake/uname", 'if [ "$1" = -s ]; then echo "${FAKE_OS:-Linux}"; else echo "${FAKE_CPU:-x86_64}"; fi');
   command("fake/getconf", 'if [ "$1" = LONG_BIT ]; then echo "${FAKE_BITS:-64}"; else [ -z "$FAKE_MUSL" ] && echo "glibc 2.39"; fi');
+  command("fake/sleep", "exit 0");
+  /* With FAKE_PART, the connection breaks after that many bytes, and -C - continues after what is there. */
   command(
     "fake/curl",
-    `[ -z "$FAKE_OFFLINE" ] || exit 6
-while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done
+    `[ -z "$FAKE_OFFLINE" ] || { echo try >> "${root}/tries"; exit 6; }
+resume=
+while [ $# -gt 0 ]; do case "$1" in -C) resume=1; shift ;; -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done
 echo "$url" >> "${root}/urls"
-cp "${root}/release/\${url##*/}" "$out"`,
+from="${root}/release/\${url##*/}"
+[ -n "$FAKE_PART" ] || { cp "$from" "$out"; exit; }
+[ -n "$resume" ] || rm -f "$out"
+have=$(cat "$out" 2>/dev/null | wc -c)
+tail -c +$((have + 1)) "$from" | head -c "$FAKE_PART" >> "$out"
+cmp -s "$from" "$out" || exit 56`,
   );
 });
 afterEach(() => rmSync(root, { recursive: true }));
@@ -60,6 +68,25 @@ test.each([
   expect(read("urls").trim().split("\n")).toEqual(
     [`yeti-linux-${name}.tar.gz`, "SHA256SUMS"].map((file) => `https://github.com/sp3c7r4/yeti/releases/latest/download/${file}`),
   );
+});
+
+test("continues a download when the connection breaks, as long as it gets further", () => {
+  release("x64");
+  const run = install({ FAKE_PART: "20" });
+  expect(run).toMatchObject({ code: 0, err: "" });
+  expect(run.out).toContain("The connection broke. Continuing");
+  expect(read("urls").trim().split("\n").length).toBeGreaterThan(8);
+  expect(read("home/.local/bin/yeti")).toContain("9.9.9");
+});
+
+test("gives up after three tries that bring nothing", () => {
+  release("x64");
+  const run = install({ FAKE_OFFLINE: "1" });
+  expect(run.code).toBe(1);
+  expect(run.err).toBe(
+    "yeti: Could not download https://github.com/sp3c7r4/yeti/releases/latest/download/yeti-linux-x64.tar.gz. Check your connection, then try again.\n",
+  );
+  expect(read("tries")).toBe("try\ntry\ntry\n");
 });
 
 test("does not mention PATH when the folder is already in it", () => {
@@ -108,7 +135,7 @@ test("refuses when a folder is in the way", () => {
 });
 
 test("cleans up when it is stopped during the download", async () => {
-  command("fake/curl", `touch "${root}/started"; sleep 1`);
+  command("fake/curl", `touch "${root}/started"; /bin/sleep 1`);
   const run = spawn("sh", [SCRIPT], { stdio: "ignore", env: { HOME: join(root, "home"), PATH: `${root}/fake:/usr/bin:/bin` } });
   const exit = once(run, "exit");
   await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));

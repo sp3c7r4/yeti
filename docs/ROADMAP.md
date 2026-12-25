@@ -20,7 +20,7 @@ None. v0.3.0 holds everything after `anthropic` in the list below.
 - Test Bun's `--smol` for lower memory use under load.
 - Mark a provider that breaks midway in the log, apart from a client that leaves.
 - When usage is counted, mark requests answered by a fallback.
-- Installer: show progress, and retry after a broken connection. A slow download is silent for minutes.
+- Installer: show progress. A slow download is silent for minutes.
 - Test the ARM64 program on a real Raspberry Pi, and local models on ARM64.
 - Keep the browser checks for the chat page in the repo (needs a new dependency).
 

@@ -7,6 +7,24 @@ fail() {
   exit 1
 }
 
+# Continues after a broken connection, and gives up after three tries in a row that bring nothing.
+download() {
+  size=0
+  tries=0
+  until curl -fsL --proto '=https' --connect-timeout 20 --speed-limit 1 --speed-time 30 -C - -o "$2" "$1"; do
+    now=$(cat "$2" 2>/dev/null | wc -c)
+    if [ "$now" -gt "$size" ]; then
+      size=$now
+      tries=0
+      echo "The connection broke. Continuing after $((size / 1000000)).$((size / 100000 % 10)) MB"
+    else
+      tries=$((tries + 1))
+      [ "$tries" -lt 3 ] || return 1
+    fi
+    sleep 1
+  done
+}
+
 # Everything runs inside main, called on the last line, so a cut-off download of this script does nothing.
 main() {
   [ "$(uname -s)" = Linux ] || fail "Yeti runs on Linux only. On Windows, run this inside WSL."
@@ -31,7 +49,7 @@ main() {
 
   echo "Downloading Yeti for Linux $cpu"
   for name in "$file" SHA256SUMS; do
-    curl -fsSL --proto '=https' --retry 2 -o "$tmp/$name" "$url/$name" || fail "Could not download $url/$name"
+    download "$url/$name" "$tmp/$name" || fail "Could not download $url/$name. Check your connection, then try again."
   done
   (cd "$tmp" && grep " $file\$" SHA256SUMS | sha256sum -c - >/dev/null 2>&1) || fail "The checksum of the download is wrong. Nothing was installed. Try again."
   # As root, tar would keep the owner from the build machine.
