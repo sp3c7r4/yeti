@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { GatewayOptions, Target } from "@yeti/core";
 import { parseDocument } from "yaml";
 import * as z from "zod";
-import { gatewayOptions, parseBaseUrl, providerTarget, readKey, type Env, type ServerSettings } from "./args.js";
+import { gatewayOptions, parseBaseUrl, providerNames, providerTarget, readKey, type Env, type ServerSettings } from "./args.js";
 
 const text = (example: string) => {
   const error = `must be text without spaces, such as ${example}`;
@@ -95,9 +95,9 @@ function readModels(source: string, env: Env) {
     const target = url ? { baseUrl: url, model, apiKey } : providerTarget(model, env);
     if (!target) {
       const field = model === name ? "name" : "model";
-      throw new Error(`${place}.${field} '${model}' must be ollama/<model>, openai/<model>, or have a url`);
+      throw new Error(`${place}.${field} '${model}' must be ${providerNames()}, or have a url`);
     }
-    if (target === "no key") throw new Error(`${place} needs OPENAI_API_KEY to be set`);
+    if (typeof target === "string") throw new Error(`${place} needs ${target} to be set`);
     models.set(name, { ...target, fallback });
   }
   for (const [index, { name, fallback }] of result.data.models.entries()) {

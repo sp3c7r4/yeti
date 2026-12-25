@@ -26,6 +26,33 @@ test("several models, and OpenAI with its key", () => {
   });
 });
 
+test("OpenAI and Anthropic each get only their own key", () => {
+  const { models } = parse("--model openai/a --model anthropic/claude-opus-5-6", {
+    OPENAI_API_KEY: "fake-openai",
+    ANTHROPIC_API_KEY: " fake-anthropic\n",
+  });
+  expect([...models.values()]).toEqual([
+    { baseUrl: "https://api.openai.com/v1", model: "a", apiKey: "fake-openai" },
+    { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" },
+  ]);
+});
+
+test("a model name can contain slashes", () => {
+  expect(parse("--model ollama/hf.co/user/model").models.get("ollama/hf.co/user/model")?.model).toBe("hf.co/user/model");
+});
+
+test("names what is missing", () => {
+  const openai = { OPENAI_API_KEY: "fake-openai" };
+  expect(() => parse("--model anthropic/claude-opus-5-6", openai)).toThrow(/^Set ANTHROPIC_API_KEY to use 'anthropic\/claude-opus-5-6'$/);
+  expect(() => parse("--model openai/a", { ANTHROPIC_API_KEY: "fake-anthropic" })).toThrow(/^Set OPENAI_API_KEY to use 'openai\/a'$/);
+  expect(() => parse("--model x")).toThrow(/^Unknown model 'x'\. Use ollama\/<model>, openai\/<model>, anthropic\/<model>, or add --url\.$/);
+});
+
+test("--url wins over the anthropic/ prefix, and gets no Anthropic key", () => {
+  const { models } = parse("--model anthropic/x --url http://pi", { ANTHROPIC_API_KEY: "fake-anthropic" });
+  expect(models.get("anthropic/x")).toEqual({ baseUrl: "http://pi/v1", model: "anthropic/x", apiKey: undefined });
+});
+
 test.each(["http://pi:8081", "http://pi:8081/", "http://pi:8081/v1", "http://pi:8081/v1/"])("--url %s", (url) => {
   expect(parse(`--model openai/x --url ${url}`, { OPENAI_API_KEY: "fake-openai" }).models.get("openai/x")).toEqual({
     baseUrl: "http://pi:8081/v1",
@@ -62,6 +89,7 @@ test("help and version", () => {
 
 test.each([
   ["OPENAI_API_KEY", "--model openai/a"],
+  ["ANTHROPIC_API_KEY", "--model anthropic/a"],
   ["YETI_UPSTREAM_KEY", "--model a --url http://pi"],
   ["YETI_KEY", "--model ollama/a"],
 ])("rejects an unusable %s without showing it", (name, args) => {
@@ -75,6 +103,8 @@ test.each([
   ["--model ollama/a --model ollama/a", "ollama/a"],
   ["--model llama3.1", "llama3.1"],
   ["--model ollama/", "ollama/"],
+  ["--model anthropic/", "Unknown model 'anthropic/'"],
+  ["--model constructor/a", "constructor/a"],
   ["--model", "--model"],
   ["--model --port 9000", "--model"],
   ["--model ollama/a --nope", "--nope"],
