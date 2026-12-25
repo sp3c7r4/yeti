@@ -43,6 +43,7 @@ const chain = (...pairs: string[]) =>
 const lab = (line: string) => `models:\n  - name: lab\n    ${line}\n`;
 
 const FULL = {
+  envKeys: [],
   models: new Map([
     ["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", asksUsage: true, model: "llama3.1" }],
     ["fast", { baseUrl: "https://api.openai.com/v1", asksUsage: true, model: "gpt-4o-mini", apiKey: "fake-openai" }],
@@ -200,8 +201,8 @@ test.each([
   [`${ONE}  - name: ollama/a\n`, "models[1].name 'ollama/a' is already used"],
   ["models:\n  - name: llama3.1\n", "models[0].name 'llama3.1' must be ollama/<model>, openai/<model>, anthropic/<model>, or have a url"],
   ["models:\n  - name: a\n    model: b\n", "models[0].model 'b' must be ollama/<model>, openai/<model>, anthropic/<model>, or have a url"],
-  ["models:\n  - name: a\n    model: openai/b\n", "models[0] needs OPENAI_API_KEY to be set"],
-  ["models:\n  - name: a\n    model: anthropic/b\n", "models[0] needs ANTHROPIC_API_KEY to be set"],
+  ["models:\n  - name: a\n    model: openai/b\n", "models[0] needs OPENAI_API_KEY to be set, in the terminal or in a .env file next to it"],
+  ["models:\n  - name: a\n    model: anthropic/b\n", "models[0] needs ANTHROPIC_API_KEY to be set, in the terminal or in a .env file next to it"],
   ...["nope", "http://user:hunter2@pi", "http://pi/?a=hunter2", "4", ""].map((url) => [lab(`url: ${url}`), URL_RULE]),
   ...["hunter2", "$hunter2", '"${LAB_KEY} hunter2"', "hunter2${LAB_KEY}", "${gsk_hunter2}", "${lab_key}", "[hunter2]", "4", ""].map((key) => [
     lab(`url: http://pi\n    key: ${key}`),
@@ -209,7 +210,7 @@ test.each([
   ]),
   [lab("url: http://pi\n    key: ${YETI_KEY}"), "models[0].key cannot be YETI_KEY, which is for your own apps"],
   [`${ONE}    key: \${LAB_KEY}\n`, "models[0].key needs a url"],
-  [lab("url: http://pi\n    key: ${LAB_KEY}"), "models[0].key needs LAB_KEY to be set"],
+  [lab("url: http://pi\n    key: ${LAB_KEY}"), "models[0].key needs LAB_KEY to be set, in the terminal or in a .env file next to it"],
   [file("nope.gguf"), "models[0].file cannot be read (ENOENT). Check the path."],
   [file("models"), "models[0].file must be a file"],
   [file("a#b.gguf"), "models[0].file cannot contain ; or # or line breaks, or end in a space. Rename the file."],

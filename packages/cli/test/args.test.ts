@@ -16,6 +16,7 @@ test("one Ollama model with defaults", () => {
     host: "127.0.0.1",
     port: 8080,
     key: undefined,
+    envKeys: [],
   });
 });
 
@@ -49,8 +50,8 @@ test("a model name can contain slashes", () => {
 
 test("names what is missing", () => {
   const openai = { OPENAI_API_KEY: "fake-openai" };
-  expect(() => parse("--model anthropic/claude-opus-5-6", openai)).toThrow(/^Set ANTHROPIC_API_KEY to use 'anthropic\/claude-opus-5-6'$/);
-  expect(() => parse("--model openai/a", { ANTHROPIC_API_KEY: "fake-anthropic" })).toThrow(/^Set OPENAI_API_KEY to use 'openai\/a'$/);
+  expect(() => parse("--model anthropic/claude-opus-5-6", openai)).toThrow(/^Set ANTHROPIC_API_KEY to use 'anthropic\/claude-opus-5-6', in the terminal or in a \.env file$/);
+  expect(() => parse("--model openai/a", { ANTHROPIC_API_KEY: "fake-anthropic" })).toThrow(/^Set OPENAI_API_KEY to use 'openai\/a', in the terminal or in a \.env file$/);
   expect(() => parse("--model x")).toThrow(/^Unknown model 'x'\. Use ollama\/<model>, openai\/<model>, anthropic\/<model>, or add --url\.$/);
 });
 

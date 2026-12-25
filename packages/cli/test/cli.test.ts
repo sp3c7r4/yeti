@@ -149,10 +149,9 @@ test("never sends requests through a proxy from the environment", async () => {
   expect(proxied).toEqual([]);
 });
 
-test("ignores .env and bunfig.toml in the current folder", async () => {
+test("ignores bunfig.toml in the current folder", async () => {
   const folder = mkdtempSync(join(tmpdir(), "yeti-"));
   cleanups.push(() => rmSync(folder, { recursive: true }));
-  writeFileSync(join(folder, ".env"), "YETI_KEY=fake-key-from-file\n");
   writeFileSync(join(folder, "bunfig.toml"), 'preload = ["./preload.js"]\n');
   writeFileSync(join(folder, "preload.js"), 'require("node:fs").writeFileSync("ran", "");\n');
   const run = yeti(["--model", "ollama/a", "--port", "0"], {}, folder);
@@ -288,6 +287,7 @@ test.each([[true, ["models", "cards"]], [false, ["models"]]])("asks for the grap
   cleanups.push(() => rmSync(folder, { recursive: true }));
   const fake = fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url));
   writeFileSync(join(folder, "a.gguf"), "");
+  writeFileSync(join(folder, ".env"), "YETI_KEY=fake-yeti\n");
   writeFileSync(join(folder, "llama-server"), `#!/bin/sh\necho "$1" >> ${folder}/asked\nexec "${fake}" "$@"\n`, { mode: 0o755 });
   const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, TERM: "xterm", NO_COLOR: "1" };
   const line = [...command, "--port", "0", "--model", "a.gguf"];
@@ -298,6 +298,8 @@ test.each([[true, ["models", "cards"]], [false, ["models"]]])("asks for the grap
   let out = "";
   child.stdout!.on("data", (chunk) => (out += chunk));
   await vi.waitFor(() => expect(out).toMatch(terminal ? /Ctrl\+C/ : /Models: a/), 4000);
+  expect(out).toContain(terminal ? "YETI_KEY, from .env" : "Keys from .env: YETI_KEY");
+  expect(out).not.toContain("fake-yeti");
   expect(out.includes("⡠⢒⡒⣭⡙⢿⣿   NVIDIA GeForce GTX 1050")).toBe(terminal);
   expect(readFileSync(join(folder, "asked"), "utf8").trim().split("\n").map((flag) => (flag === "--list-devices" ? "cards" : "models")).sort()).toEqual([...asked].sort());
   interrupt();
@@ -319,3 +321,29 @@ test("Ctrl+C while asking for the graphics cards leaves nothing behind", async (
   await once(child, "close");
   await vi.waitFor(() => expect(existsSync(`/proc/${pid}`)).toBe(false));
 }, 10_000);
+
+test("takes a key from the .env file next to the config file, and gives a model program nothing from it", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  let authorization: string | undefined;
+  const lab = await listen(createServer((req, res) => {
+    authorization = req.headers.authorization;
+    res.end("{}");
+  }));
+  const fake = fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url));
+  writeFileSync(join(folder, "a.gguf"), "");
+  writeFileSync(join(folder, "yeti.yaml"), `llama: ${fake}\nserver: {port: 0}\nmodels:\n  - {name: a, file: a.gguf}\n  - {name: lab, url: "http://127.0.0.1:${lab}", key: "\${LAB_KEY}"}\n`);
+  writeFileSync(join(folder, ".env"), "LAB_KEY=fake-lab\nCUDA_X=fake-cuda\nOPENAI_API_KEY=fake-openai\n");
+  const run = yeti(["--config", join(folder, "yeti.yaml")], { PATH: process.env.PATH, TMPDIR: folder }, folder);
+  const url = await run.url();
+  const chat = (model: string) =>
+    fetch(`${url}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) }).then((res) => res.text());
+  /* Bun itself would load CUDA_X, and Yeti hands such variables on to the model program. */
+  expect(await chat("a")).not.toMatch(/fake-(lab|cuda|openai)/);
+  await chat("lab");
+  expect(authorization).toBe("Bearer fake-lab");
+  run.child.kill("SIGINT");
+  await run.exit;
+  expect(run.out.stdout).toContain("Models: a, lab\nKeys from .env: LAB_KEY\n");
+  expect(run.out.stdout + run.out.stderr).not.toContain("fake-");
+});

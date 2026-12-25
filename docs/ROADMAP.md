@@ -42,3 +42,4 @@ None. v0.3.0 holds everything from `local-models` to `edgetest/` in the list bel
 | 2026-12-25 | `answer-timeout`: a model that hangs moves to its fallback | tests on Bun, Node and the program, review, a paused real model |
 | 2026-12-25 | `edgetest/`: Yeti with a model on small devices made with Docker | Qwen 2.5 0.5B: 12 tokens/s with 1 GB and 1 core, 30 with 4 GB and 4 cores, 2 to 4 with 512 MB, where a large context ran out of memory and the fallback answered |
 | 2026-12-25 | `usage`: requests, failures and tokens for each model | tests on Bun, Node and the program, review, real Ollama, OpenAI and llama.cpp |
+| 2026-12-25 | `env-file`: keys from a `.env` file | tests on Bun, Node and the program, review, real OpenAI answer |

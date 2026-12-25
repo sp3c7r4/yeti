@@ -30,6 +30,8 @@ export interface BannerInfo {
   models: GatewayOptions["models"];
   access: string;
   chat?: string;
+  /** Names of the keys that came from a .env file. */
+  envKeys?: string[];
   /** Undefined when unknown, or when no model is a file. */
   cards?: GraphicsCard[];
 }
@@ -43,7 +45,7 @@ function modelRows(models: BannerInfo["models"]): string[][] {
   return rows.some((row) => row[3]) ? table : table.map((row) => row.slice(0, 3));
 }
 
-export function banner({ version, url, models, access, chat, cards }: BannerInfo, columns: number, color: boolean): string {
+export function banner({ version, url, models, access, chat, envKeys = [], cards }: BannerInfo, columns: number, color: boolean): string {
   const paint = (code: string, text: string) => (color && text ? `\x1b[${code}m${text}\x1b[0m` : text);
   const blue = (text: string, row: number, rows: number) => paint(`38;5;${BLUES[Math.floor((row / rows) * BLUES.length)]}`, text);
 
@@ -69,6 +71,7 @@ export function banner({ version, url, models, access, chat, cards }: BannerInfo
     field("Address", url, "1;4"),
     ...(chat ? [field("Chat", chat, "1;4")] : []),
     field("Access", access, "0"),
+    ...(envKeys.length > 0 ? [field("Keys", envKeys.join(", "), "0", ", from .env")] : []),
     ...(cards?.length === 0 ? [field("Runs on", "Processor (no graphics card found)", "0")] : []),
     ...(cards ?? []).flatMap(cardLines),
   ];

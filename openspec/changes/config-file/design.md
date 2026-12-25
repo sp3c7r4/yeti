@@ -65,8 +65,8 @@ Errors are one line, starting with the file name as given. Only one problem is r
 | Key in the file | `yeti.yaml: models[2].key must be an environment variable in capitals, such as ${LAB_KEY}` |
 | Yeti's own key | `yeti.yaml: models[2].key cannot be YETI_KEY, which is for your own apps` |
 | Key without a server | `yeti.yaml: models[1].key needs a url` |
-| No OpenAI key | `yeti.yaml: models[1] needs OPENAI_API_KEY to be set` |
-| Variable not set | `yeti.yaml: models[2].key needs LAB_KEY to be set` |
+| No OpenAI key | `yeti.yaml: models[1] needs OPENAI_API_KEY to be set, in the terminal or in a .env file next to it` |
+| Variable not set | `yeti.yaml: models[2].key needs LAB_KEY to be set, in the terminal or in a .env file next to it` |
 
 The provider message names `model` instead of `name` when both are given. The `YETI_KEY` message for a network address
 is the same as for the flags, without the file name.

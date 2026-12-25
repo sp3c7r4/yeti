@@ -23,6 +23,8 @@ async function main() {
   const log = (request: RequestLog) => void process.stderr.write(`${logLine(request, color && process.stderr.isTTY)}\n`);
   const warn = (message: string) => void process.stderr.write(`yeti: ${message}\n`);
 
+  if (options.envProblem) warn(options.envProblem);
+
   const stopping = new AbortController();
   const stop = async () => {
     if (stopping.signal.aborted) return;
@@ -52,13 +54,16 @@ async function main() {
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;
   const chat = options.chat ? `${origin}/chat` : undefined;
-  const { models } = options;
+  const { models, envKeys } = options;
   if (plain) {
-    return console.log(`Yeti is running at ${url}\nModels: ${[...models.keys()].join(", ")}${chat ? `\nChat: ${chat}` : ""}`);
+    const lines = [`Yeti is running at ${url}`, `Models: ${[...models.keys()].join(", ")}`];
+    if (chat) lines.push(`Chat: ${chat}`);
+    if (envKeys.length > 0) lines.push(`Keys from .env: ${envKeys.join(", ")}`);
+    return console.log(lines.join("\n"));
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
-  console.log(banner({ version: readVersion(), url, models, access, chat, cards }, process.stdout.columns, color));
+  console.log(banner({ version: readVersion(), url, models, access, chat, envKeys, cards }, process.stdout.columns, color));
 }
 
 main().catch((error: Error) => {

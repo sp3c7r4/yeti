@@ -1,11 +1,18 @@
-import { accessSync, constants, statSync } from "node:fs";
-import { basename, delimiter, join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { parseArgs, parseEnv } from "node:util";
 import { isLoopback, type GatewayOptions, type LocalModel, type Target } from "@yeti/core";
 /* @info - import() here would add 15 MB to the program, because Bun then keeps parts Yeti never uses */
 import { readConfig } from "./config.js";
 
 export type Env = Record<string, string | undefined>;
+
+export interface CliOptions extends GatewayOptions {
+  /** Names of the keys that came from the .env file. */
+  envKeys: string[];
+  /** Why the .env file was not used. */
+  envProblem?: string;
+}
 
 export interface ServerSettings {
   host?: string;
@@ -43,7 +50,37 @@ Environment:
   OPENAI_API_KEY     Key for openai/ models
   ANTHROPIC_API_KEY  Key for anthropic/ models
   YETI_KEY           Key your apps must send to use Yeti
-  YETI_UPSTREAM_KEY  Key for the --url server, if it needs one`;
+  YETI_UPSTREAM_KEY  Key for the --url server, if it needs one
+
+Keys can also be in a file named .env, next to the config file or in the current folder.`;
+
+/** The environment, and under it the keys of the folder's .env file. */
+function withEnvFile(folder: string, env: Env) {
+  const file = join(folder, ".env");
+  const used = new Set<string>();
+  let text = "";
+  let problem: string | undefined;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "EISDIR") problem = `Cannot read ${file} (${code}), so its keys are not used.`;
+  }
+  const keys = { ...env };
+  for (const [name, value] of Object.entries(parseEnv(text.replace(/^\uFEFF/, "")))) {
+    /* @info - PATH decides which llama-server runs, and a file must not choose a program. Names of keys have capitals only. */
+    if (name === "PATH" || !/^[A-Z_][A-Z0-9_]*$/.test(name) || env[name]?.trim() || !value?.trim()) continue;
+    Object.defineProperty(keys, name, {
+      get() {
+        used.add(name);
+        return value;
+      },
+    });
+  }
+  /* @info - read when the options are complete, because used fills while they are made */
+  const origin = () => ({ envKeys: [...used], envProblem: problem });
+  return { env: keys, origin };
+}
 
 export function readKey(env: Env, name: string): string | undefined {
   const key = env[name]?.trim() || undefined;
@@ -153,7 +190,7 @@ function flagTarget(name: string, url: string | undefined, env: Env): [string, T
     }
   }
   if (!target) throw new Error(`Unknown model '${name}'. Use ${providerNames()}, or add --url.`);
-  if (typeof target === "string") throw new Error(`Set ${target} to use '${name}'`);
+  if (typeof target === "string") throw new Error(`Set ${target} to use '${name}', in the terminal or in a .env file`);
   return [name, target];
 }
 
@@ -174,18 +211,19 @@ export function gatewayOptions(models: GatewayOptions["models"], server: ServerS
   return { models, host, port: server.port ?? 8080, key, chat: server.chat, llama: local ? (llama ?? findLlama(env)) : undefined };
 }
 
-export function parseCli(argv: string[], env: Env): "help" | "version" | GatewayOptions {
+export function parseCli(argv: string[], terminal: Env): "help" | "version" | CliOptions {
   const flags = parseFlags(argv);
   if (flags.help || argv.length === 0) return "help";
   if (flags.version) return "version";
 
+  const { env, origin } = withEnvFile(flags.config === undefined ? process.cwd() : dirname(flags.config), terminal);
   const names = flags.model ?? [];
   const server = () => ({ host: flags.host, port: flags.port === undefined ? undefined : parsePort(flags.port), chat: flags.chat });
   if (flags.config !== undefined) {
     if (names.length > 0 || flags.url !== undefined) {
       throw new Error("--config cannot be combined with --model or --url. Put the models in the file.");
     }
-    return readConfig(flags.config, server(), env);
+    return { ...readConfig(flags.config, server(), env), ...origin() };
   }
   if (names.length === 0) throw new Error("Pass at least one --model, such as --model ollama/llama3.1, or a --config file");
   if (flags.url !== undefined && names.length > 1) throw new Error("--url works with exactly one --model");
@@ -199,5 +237,5 @@ export function parseCli(argv: string[], env: Env): "help" | "version" | Gateway
     if (models.has(name)) throw new Error(`--model '${name}' is given more than once`);
     models.set(name, target);
   }
-  return gatewayOptions(models, server(), env);
+  return { ...gatewayOptions(models, server(), env), ...origin() };
 }

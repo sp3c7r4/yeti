@@ -119,13 +119,13 @@ function readModels(source: string, folder: string, env: Env) {
     const model = written ?? name;
     if (key && !url) throw new Error(`${place}.key needs a url`);
     const apiKey = key && readKey(env, key);
-    if (key && !apiKey) throw new Error(`${place}.key needs ${key} to be set`);
+    if (key && !apiKey) throw new Error(`${place}.key needs ${key} to be set, in the terminal or in a .env file next to it`);
     const target = url ? { baseUrl: url, model, apiKey } : providerTarget(model, env);
     if (!target) {
       const field = model === name ? "name" : "model";
       throw new Error(`${place}.${field} '${model}' must be ${providerNames()}, or have a url`);
     }
-    if (typeof target === "string") throw new Error(`${place} needs ${target} to be set`);
+    if (typeof target === "string") throw new Error(`${place} needs ${target} to be set, in the terminal or in a .env file next to it`);
     models.set(name, { ...target, timeout, fallback });
   }
   for (const [index, { name, fallback }] of result.data.models.entries()) {

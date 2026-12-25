@@ -336,7 +336,15 @@ put a reverse proxy in front of it on a network you do not trust.
 <details>
 <summary><b>Keys</b></summary>
 
-Keys are read from environment variables, so they do not show up in the process list.
+Keys are read from environment variables, so they do not show up in the process list. Or put them in a file named `.env`, next to
+your config file, or in the folder you start Yeti in when you have none:
+
+```bash
+OPENAI_API_KEY=change-me-please
+```
+
+A key in your terminal wins over the file. Yeti takes only the keys it needs, and names them when it starts. Keep `.env` out of Git.
+Started in someone else's folder, Yeti could use their key, so look at that line.
 
 | Variable | What it is for |
 | --- | --- |

@@ -26,13 +26,13 @@ Yeti SHALL allow more than 256 provider requests at once on every engine. When t
 - **WHEN** 300 clients wait for answers at the same time
 - **THEN** the provider receives all 300 requests before it answers any
 
-### Requirement: Settings come only from the environment
-Yeti SHALL not read `.env` or `bunfig.toml` files from the folder it is started in, and SHALL not send requests through a
-proxy named in the environment.
+### Requirement: The engine loads no settings by itself
+The engine SHALL not load `.env` or `bunfig.toml` files from the folder Yeti is started in, and Yeti SHALL not send requests through
+a proxy named in the environment. Yeti itself takes only its keys from a `.env` file, as `env-file` describes.
 
 #### Scenario: Folder with a .env file
-- **WHEN** the installed command starts in a folder whose `.env` file sets `YETI_KEY`
-- **THEN** that value is ignored
+- **WHEN** the installed command starts in a folder whose `.env` file sets a variable that is not a key Yeti needs
+- **THEN** that value does not enter the environment of Yeti or of a program it starts
 
 #### Scenario: Folder with a bunfig.toml file
 - **WHEN** the installed command starts in a folder whose `bunfig.toml` preloads a script

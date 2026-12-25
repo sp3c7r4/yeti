@@ -77,3 +77,8 @@ test("shows the graphics cards, with a logo for NVIDIA and AMD", () => {
   const colored = banner({ ...info, cards: [nvidia] }, 40, true);
   expect(colored).toContain("\x1b[38;5;112m⡠⢒⡒⣭⡙⢿⣿\x1b[0m   NVIDIA");
 });
+
+test("names the keys that came from a .env file", () => {
+  expect(plain(banner({ ...info, envKeys: ["OPENAI_API_KEY", "YETI_KEY"] }, 100, true))).toMatch(/Keys {6}OPENAI_API_KEY, YETI_KEY, from \.env\n/);
+  expect(plain(banner(info, 100, true))).not.toContain(".env");
+});

@@ -51,8 +51,8 @@ models:
 
 | Problem | Message |
 | --- | --- |
-| No key, flags | `Set ANTHROPIC_API_KEY to use 'anthropic/claude-opus-5-6'` |
-| No key, file | `yeti.yaml: models[0] needs ANTHROPIC_API_KEY to be set` |
+| No key, flags | `Set ANTHROPIC_API_KEY to use 'anthropic/claude-opus-5-6', in the terminal or in a .env file` |
+| No key, file | `yeti.yaml: models[0] needs ANTHROPIC_API_KEY to be set, in the terminal or in a .env file next to it` |
 | Unknown name, flags | `Unknown model 'x'. Use ollama/<model>, openai/<model>, anthropic/<model>, or add --url.` |
 | Unknown name, file | `yeti.yaml: models[0].name 'x' must be ollama/<model>, openai/<model>, anthropic/<model>, or have a url` |
 
