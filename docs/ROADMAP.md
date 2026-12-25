@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None. The next release, v0.2.0, collects `config-file`, `fallback`, `request-log` and `anthropic`.
+None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 
 ## Backlog
 
