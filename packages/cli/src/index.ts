@@ -1,6 +1,6 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
-import { isLoopback, startGateway, type RequestLog } from "@yeti/core";
+import { graphicsCards, isLoopback, startGateway, type RequestLog } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
@@ -34,27 +34,31 @@ async function main() {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 
+  const plain = !process.stdout.isTTY || process.env.TERM === "dumb";
+  const findingCards = options.llama && !plain ? graphicsCards(options.llama, stopping.signal) : undefined;
   const starting = startGateway({ ...options, log, warn, signal: stopping.signal });
   const gateway = await starting.catch((error: NodeJS.ErrnoException) => {
     /* @info - stop() ends the program */
     if (stopping.signal.aborted) return new Promise<never>(() => {});
+    stopping.abort();
     if (!error.code) throw error;
     if (error.code === "EADDRINUSE") throw new Error(`Port ${options.port} is already in use. Choose another with --port.`);
     throw new Error(`Cannot listen on ${host}:${options.port} (${error.code}). Change --host or --port.`);
   });
 
+  const cards = await findingCards;
   if (stopping.signal.aborted) return;
 
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;
   const chat = options.chat ? `${origin}/chat` : undefined;
   const { models } = options;
-  if (!process.stdout.isTTY || process.env.TERM === "dumb") {
+  if (plain) {
     return console.log(`Yeti is running at ${url}\nModels: ${[...models.keys()].join(", ")}${chat ? `\nChat: ${chat}` : ""}`);
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
-  console.log(banner({ version: readVersion(), url, models, access, chat }, process.stdout.columns, color));
+  console.log(banner({ version: readVersion(), url, models, access, chat, cards }, process.stdout.columns, color));
 }
 
 main().catch((error: Error) => {

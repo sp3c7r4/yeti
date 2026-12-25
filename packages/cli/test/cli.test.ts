@@ -282,3 +282,40 @@ test("prints one line and exits 1 when the model server cannot start", async () 
   expect(run.out.stderr).toBe("yeti: llama-server did not start: srv  server_run_r: subprocess is not enabled on this build\n");
   expect(run.leftovers()).toEqual([]);
 });
+
+test.each([[true, ["models", "cards"]], [false, ["models"]]])("asks for the graphics cards only in a terminal (%s)", async (terminal, asked) => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const fake = fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url));
+  writeFileSync(join(folder, "a.gguf"), "");
+  writeFileSync(join(folder, "llama-server"), `#!/bin/sh\necho "$1" >> ${folder}/asked\nexec "${fake}" "$@"\n`, { mode: 0o755 });
+  const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, TERM: "xterm", NO_COLOR: "1" };
+  const line = [...command, "--port", "0", "--model", "a.gguf"];
+  const child = terminal ? spawn("script", ["-qec", line.join(" "), "/dev/null"], { env, cwd: folder }) : spawn(line[0]!, line.slice(1), { env, cwd: folder });
+  /* @info - Yeti gets the Ctrl+C from the terminal that script makes */
+  const interrupt = () => (terminal ? child.stdin!.write("\x03") : child.kill("SIGINT"));
+  cleanups.push(() => child.exitCode === null && interrupt());
+  let out = "";
+  child.stdout!.on("data", (chunk) => (out += chunk));
+  await vi.waitFor(() => expect(out).toMatch(terminal ? /Ctrl\+C/ : /Models: a/), 4000);
+  expect(out.includes("⡠⢒⡒⣭⡙⢿⣿   NVIDIA GeForce GTX 1050")).toBe(terminal);
+  expect(readFileSync(join(folder, "asked"), "utf8").trim().split("\n").map((flag) => (flag === "--list-devices" ? "cards" : "models")).sort()).toEqual([...asked].sort());
+  interrupt();
+  await once(child, "close");
+}, 10_000);
+
+test("Ctrl+C while asking for the graphics cards leaves nothing behind", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const fake = fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url));
+  writeFileSync(join(folder, "a.gguf"), "");
+  const lines = `[ "$1" = --list-devices ] || exec "${fake}" "$@"\ntrap "" TERM\necho $$ > ${folder}/pid\nsleep 47\nexit`;
+  writeFileSync(join(folder, "llama-server"), `#!/bin/sh\n${lines}\n`, { mode: 0o755 });
+  const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, TERM: "xterm" };
+  const child = spawn("script", ["-qec", [...command, "--port", "0", "--model", "a.gguf"].join(" "), "/dev/null"], { env, cwd: folder });
+  cleanups.push(() => child.exitCode === null && child.stdin.write("\x03"));
+  const pid = await vi.waitFor(() => Number(readFileSync(join(folder, "pid"), "utf8")) || Promise.reject(new Error("no pid")), 4000);
+  child.stdin.write("\x03");
+  await once(child, "close");
+  await vi.waitFor(() => expect(existsSync(`/proc/${pid}`)).toBe(false));
+}, 10_000);

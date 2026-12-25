@@ -3,6 +3,12 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
+if (process.argv[2] === "--list-devices") {
+  console.error("load_backend: loaded CUDA backend");
+  console.log("Available devices:\n  CUDA0: NVIDIA GeForce GTX 1050 (3071 MiB, 2487 MiB free)");
+  process.exit(0);
+}
+
 const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
 const preset = readFileSync(flag("--models-preset"), "utf8");
 const has = (mode) => preset.includes(`/${mode}.gguf`);

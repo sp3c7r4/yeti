@@ -57,3 +57,18 @@ test("shows what is behind a model that has its own name", () => {
 test("uses no color codes without color", () => {
   expect(banner(info, 100, false)).toBe(plain(banner(info, 100, true)));
 });
+
+test("shows the graphics cards, with a logo for NVIDIA and AMD", () => {
+  const nvidia = { name: "NVIDIA GeForce GTX 1050", megabytes: 3071 };
+  const show = (cards?: { name: string; megabytes: number }[]) =>
+    plain(banner({ ...info, cards }, 40, true)).split("\n").slice(8, -2).map((line) => line.slice(2));
+  expect(show([nvidia])).toEqual(["", "⡠⢒⡒⣭⡙⢿⣿   NVIDIA GeForce GTX 1050", "⠑⠬⠥⣋⣴⣿⣿   3 GB", ""]);
+  expect(show([{ name: "AMD Radeon RX 7600", megabytes: 8176 }])).toEqual(["", "⢙⠛⠛⣿   AMD Radeon RX 7600", "⣿⣤⠄⠻   8 GB", ""]);
+  expect(show([nvidia, { name: "Intel Arc A770", megabytes: 16225 }])).toEqual([
+    "", "⡠⢒⡒⣭⡙⢿⣿   NVIDIA GeForce GTX 1050", "⠑⠬⠥⣋⣴⣿⣿   3 GB", "", "Intel Arc A770", "16 GB", "",
+  ]);
+  expect(show([])).toEqual(["Runs on   Processor (no graphics card found)", ""]);
+  expect(show(undefined)).toEqual([""]);
+  const colored = banner({ ...info, cards: [nvidia] }, 40, true);
+  expect(colored).toContain("\x1b[38;5;112m⡠⢒⡒⣭⡙⢿⣿\x1b[0m   NVIDIA");
+});

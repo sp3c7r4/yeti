@@ -215,7 +215,7 @@ models:
 - **What stays private:** the model program accepts requests only from Yeti, and never gets your other keys.
 
 It is tested on x64, with and without an NVIDIA graphics card (GTX 1050). llama.cpp decides how much of the model goes to
-the card. With an older card, the very first answer can take minutes, because NVIDIA prepares its code for the card once.
+the card. When Yeti starts in a terminal, it shows the card that `llama-server` found. With an older card, the very first answer can take minutes, because NVIDIA prepares its code for the card once.
 
 ## Chat page
 
@@ -398,3 +398,6 @@ Read more: [full design](docs/spec-v2.1.md), [first version spec](openspec/chang
 ## License
 
 [Apache License 2.0](LICENSE)
+
+The NVIDIA and AMD logos belong to their owners. Yeti shows them only to name your graphics card, and is not connected to
+either company.

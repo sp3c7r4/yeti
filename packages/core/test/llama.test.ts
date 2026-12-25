@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
-import { startGateway, type GatewayOptions, type RequestLog } from "../src/index.js";
+import { graphicsCards, startGateway, type GatewayOptions, type RequestLog } from "../src/index.js";
 
 const llama = fileURLToPath(new URL("fake-llama.mjs", import.meta.url));
 const cleanups: (() => unknown)[] = [];
@@ -258,4 +258,39 @@ test("says when the program stops without a word, or the temporary folder is mis
   vi.stubEnv("TMPDIR", "/nope");
   const error = await start([["a", { file: "/a.gguf" }]]).catch((error) => error);
   expect([error.message, error.code]).toEqual(["Cannot make a folder in /nope (ENOENT). Check TMPDIR.", undefined]);
+});
+
+test("reads the graphics cards that llama-server can use", async () => {
+  expect(await graphicsCards(llama)).toEqual([{ name: "NVIDIA GeForce GTX 1050", megabytes: 3071 }]);
+  const list = (lines: string) => graphicsCards(script(tempFolder(), `printf '${lines}'`));
+  expect(await list("Available devices:\\n  Vulkan0: AMD Radeon RX 7600 (RADV NAVI33) (8176 MiB, 1 MiB free)\\n  X1: A\\033[2J (9 MiB, 1 MiB free)\\n")).toEqual([
+    { name: "AMD Radeon RX 7600 (RADV NAVI33)", megabytes: 8176 },
+    { name: "A[2J", megabytes: 9 },
+  ]);
+  expect(await list("Available devices:\\n  (none)\\n")).toEqual([]);
+  expect(await list("error: invalid argument\\n")).toBeUndefined();
+  expect(await graphicsCards("/nope")).toBeUndefined();
+});
+
+test("shows no cards when the list is cut off or unknown", async () => {
+  const list = (lines: string) => graphicsCards(script(tempFolder(), lines));
+  expect(await list("printf 'Available devices:\\n  CUDA0 = new format\\n'")).toBeUndefined();
+  expect(await list("printf 'Available devices:\\n  (none)\\n'; sleep 47; exit")).toBeUndefined();
+  expect(await list(`printf 'Available devices:\\n  X1: ${"x".repeat(90)} (9 MiB, 1 MiB free)\\n'`)).toEqual([{ name: "x".repeat(80), megabytes: 9 }]);
+});
+
+test.each(["never answers", "is stopped", "leaves a helper"])("leaves nothing behind when a program that lists cards %s", async (how) => {
+  vi.stubEnv("OPENAI_API_KEY", "fake-openai");
+  const folder = tempFolder();
+  const helper = `env > ${folder}/env\nsh -c 'trap "" TERM; echo $$ > ${folder}/pid; sleep 47; exit' > /dev/null 2>&1`;
+  const program = script(folder, how === "leaves a helper" ? `${helper} &\nsleep 0.3; exit 0` : `${helper}\nexit`);
+  const stopping = new AbortController();
+  const cards = graphicsCards(program, stopping.signal);
+  const pid = await vi.waitFor(() => Number(readFileSync(join(folder, "pid"), "utf8")) || Promise.reject(new Error("no pid")));
+  const start = performance.now();
+  if (how === "is stopped") stopping.abort();
+  expect(await cards).toBeUndefined();
+  if (how === "is stopped") expect(performance.now() - start).toBeLessThan(1000);
+  await vi.waitFor(() => expect(alive(pid)).toBe(false));
+  expect(readFileSync(join(folder, "env"), "utf8")).not.toContain("fake-");
 });

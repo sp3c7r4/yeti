@@ -38,3 +38,4 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 | 2026-12-25 | `fallback`: another model answers when one fails | tests on Bun, Node and the program, review, real Ollama model |
 | 2026-12-25 | `anthropic`: Claude models as `anthropic/<model>` | tests on Bun, Node and the program, review, real Anthropic address with a fake key |
 | 2026-12-25 | `local-models`: Yeti runs model files through llama.cpp | tests on Bun, Node and the program, real llama.cpp b13710 with Qwen |
+| 2026-12-25 | `gpu-display`: the graphics card on the startup screen | tests on Bun, Node and the program, real GTX 1050 in a terminal |

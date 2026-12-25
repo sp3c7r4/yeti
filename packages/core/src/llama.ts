@@ -10,6 +10,7 @@ import type { Target } from "./provider.js";
 
 const START_MS = 10_000;
 const STOP_MS = 5000;
+const CARDS_MS = 3000;
 
 /** A model file that Yeti runs. */
 export interface LocalModel {
@@ -28,6 +29,60 @@ async function freePort(wanted = 0): Promise<number> {
   server.close();
   await once(server, "close");
   return port;
+}
+
+/** Starts the program with only the environment it needs, so that it never sees provider keys. */
+function run(program: string, args: string[], env: Record<string, string> = {}) {
+  const inherited = Object.entries(process.env).filter(([name]) => /^(PATH|HOME|LD_LIBRARY_PATH|(CUDA|GGML|VK|HSA)_.*)$/.test(name));
+  /* @info - setpriv makes Linux stop the child when Yeti dies in any way. detached keeps Ctrl+C for Yeti alone. */
+  const child = spawn("setpriv", ["--pdeathsig", "TERM", program, ...args], {
+    env: { ...Object.fromEntries(inherited), ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  /* @info - the whole group, because the program can be a script that starts llama-server */
+  const kill = (signal: NodeJS.Signals) => {
+    try {
+      if (child.pid) process.kill(-child.pid, signal);
+    } catch {
+      /* @info - already gone */
+    }
+  };
+  return { child, kill };
+}
+
+export interface GraphicsCard {
+  name: string;
+  megabytes: number;
+}
+
+/** The cards that `llama-server` can use. Undefined when it does not say within 3 seconds, or `signal` stops it. */
+export async function graphicsCards(program: string, signal?: AbortSignal): Promise<GraphicsCard[] | undefined> {
+  const { child, kill } = run(program, ["--list-devices"]);
+  let output = "";
+  const read = (chunk: Buffer) => void (output = (output + chunk).slice(-10_000));
+  child.stdout.on("data", read);
+  child.stderr.on("data", read);
+  const finished = await new Promise<boolean>((resolve) => {
+    const end = (finished: boolean) => {
+      clearTimeout(timer);
+      /* @info - always, because a script can leave other programs behind */
+      kill("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(finished);
+    };
+    const timer = setTimeout(end, CARDS_MS, false);
+    signal?.addEventListener("abort", () => end(false), { once: true });
+    child.once("error", () => end(false));
+    child.once("close", () => end(true));
+  });
+  const list = finished ? (output.split("Available devices:")[1] ?? "") : "";
+  const cards = [...list.matchAll(/^ +\w+: (.+) \((\d+) MiB, /gm)].map(([, name, megabytes]) => ({
+    name: name!.replace(/\p{Cc}/gu, "").slice(0, 80),
+    megabytes: Number(megabytes),
+  }));
+  return cards.length > 0 || list.includes("(none)") ? cards : undefined;
 }
 
 /**
@@ -62,10 +117,6 @@ export async function startLlama(
   process.once("exit", cleanUp);
   writeFileSync(join(folder, "models.ini"), preset);
 
-  /* @info - only what it needs, so that it never sees provider keys */
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => /^(PATH|HOME|LD_LIBRARY_PATH|(CUDA|GGML|VK|HSA)_.*)$/.test(name)),
-  );
   const args = ["--host", "127.0.0.1", "--models-preset", join(folder, "models.ini"), "--models-max", "1", "--no-ui", "--offline"];
 
   let stopping = false;
@@ -78,24 +129,11 @@ export async function startLlama(
     port = await freePort();
     if (stopping) throw new Error("stopped");
     const baseUrl = `http://127.0.0.1:${port}/v1`;
-    /* @info - setpriv makes Linux stop the child when Yeti dies in any way. detached keeps Ctrl+C for Yeti alone. */
-    const child = spawn("setpriv", ["--pdeathsig", "TERM", program, ...args, "--port", `${port}`], {
-      env: { ...env, LLAMA_API_KEY: apiKey, LLAMA_CACHE: folder },
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
+    const { child, kill } = run(program, [...args, "--port", `${port}`], { LLAMA_API_KEY: apiKey, LLAMA_CACHE: folder });
     const startedAt = Date.now();
     let running = true;
     let ready = false;
     let output = "";
-    /* @info - the whole group, because the program can be a script that starts llama-server */
-    const kill = (signal: NodeJS.Signals) => {
-      try {
-        if (child.pid) process.kill(-child.pid, signal);
-      } catch {
-        /* @info - already gone */
-      }
-    };
     const exited = new Promise<void>((resolve) => {
       child.once("error", (error) => {
         output = error.message;
