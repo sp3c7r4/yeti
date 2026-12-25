@@ -149,8 +149,6 @@ Anthropic describes this address as mainly for testing and comparing models. See
 
 Once you have a few models, put them in `yeti.yaml` instead of typing them each time:
 
-> The config file, fallback and `anthropic/` models are newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use them.
-
 ```yaml
 server:
   port: 8080

@@ -54,7 +54,7 @@ test("prints help and version", async () => {
   }
   const version = yeti(["--version"]);
   expect(await version.exit).toBe(0);
-  expect(version.out.stdout).toBe("0.1.0\n");
+  expect(version.out.stdout).toBe("0.2.0\n");
 });
 
 test("prints one line and exits 1 on bad input", async () => {
