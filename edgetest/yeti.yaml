@@ -1,0 +1,20 @@
+llama: llama/llama-server
+
+models:
+  - name: local
+    file: model.gguf
+    context: 2048
+    timeout: 60
+    fallback: cloud
+
+  # Needs much more memory, to see what happens when it runs out
+  - name: big
+    file: model.gguf
+    context: 32768
+    timeout: 60
+    fallback: cloud
+
+  # A stand-in that bench.mjs starts, so nothing leaves the machine
+  - name: cloud
+    model: stand-in
+    url: http://127.0.0.1:9000

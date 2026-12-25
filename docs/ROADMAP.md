@@ -20,7 +20,7 @@ None. v0.3.0 will hold everything after `anthropic` in the list below.
 - Mark a provider that breaks midway in the log, apart from a client that leaves.
 - When usage is counted, mark requests answered by a fallback.
 - Installer: show progress, and retry after a broken connection. A slow download is silent for minutes.
-- Test the ARM64 program on a real Raspberry Pi.
+- Test the ARM64 program on a real Raspberry Pi, and local models on ARM64.
 - Keep the browser checks for the chat page in the repo (needs a new dependency).
 
 ## Done
@@ -40,3 +40,4 @@ None. v0.3.0 will hold everything after `anthropic` in the list below.
 | 2026-12-25 | `gpu-display`: the graphics card on the startup screen | tests on Bun, Node and the program, real GTX 1050 in a terminal |
 | 2026-12-25 | `model-table`: the models in a table on the startup screen | tests on Bun, Node and the program, real terminal |
 | 2026-12-25 | `answer-timeout`: a model that hangs moves to its fallback | tests on Bun, Node and the program, review, a paused real model |
+| 2026-12-25 | `edgetest/`: Yeti with a model on small devices made with Docker | Qwen 2.5 0.5B: 12 tokens/s with 1 GB and 1 core, 30 with 4 GB and 4 cores, 2 to 4 with 512 MB, where a large context ran out of memory and the fallback answered |

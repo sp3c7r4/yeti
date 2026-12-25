@@ -392,6 +392,16 @@ The tests need no internet, API key or model. The gateway is in `packages/core` 
 `loadtest/` compares engines under load. It needs [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) and 8 CPU
 cores: run `pnpm build:bin && node loadtest/run.mjs`.
 
+`edgetest/` runs Yeti with a model on small devices, made with Docker from memory and core limits. It prints memory and speed:
+
+```bash
+pnpm build:bin
+edgetest/run.sh ./qwen.gguf                # 512 MB, 1 GB and 4 GB
+edgetest/run.sh ./qwen.gguf 2g:2           # your own sizes, as memory:cores
+```
+
+It shows whether everything fits. A real small device is slower, because its processor is.
+
 Read more: [full design](docs/spec-v2.1.md), [first version spec](openspec/changes/cli-gateway/proposal.md) and
 [how we work in this repo](AGENTS.md).
 
