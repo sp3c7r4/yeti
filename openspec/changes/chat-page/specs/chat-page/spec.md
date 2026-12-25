@@ -42,3 +42,10 @@ servers.
 #### Scenario: Reply with HTML
 - **WHEN** a model replies with an HTML tag that runs a script
 - **THEN** the page shows the tag as text and nothing runs
+
+### Requirement: Yeti logo
+The gateway SHALL serve the logo of the README at `GET /favicon.ico` without a key, and the page SHALL show the same logo.
+
+#### Scenario: Browser tab
+- **WHEN** a browser opens the page
+- **THEN** its tab and its header show the Yeti logo

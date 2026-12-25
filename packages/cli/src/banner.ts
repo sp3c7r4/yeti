@@ -35,7 +35,10 @@ export function banner({ version, url, models, access, chat }: BannerInfo, colum
     const start = `${label.padEnd(9)} `;
     return [start + value + note, paint("2", start) + paint(code, value) + paint("2", note)];
   };
-  const named = [...models].map(([name, target]) => ({ name, target: behind(name, target) }));
+  const named = [...models].map(([name, target]) => ({
+    name,
+    target: [behind(name, target), target.fallback && `then ${target.fallback}`].filter(Boolean).join(", "),
+  }));
   const width = Math.max(...named.map(({ name, target }) => (target ? name.length : 0)));
   const title = TITLE.split(" ").map((letter, index) => paint(`1;38;5;${BLUES[index]}`, letter)).join(" ");
   const lines: [string, string][] = [

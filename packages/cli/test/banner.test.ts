@@ -1,3 +1,4 @@
+import type { Target } from "@yeti/core";
 import { expect, test } from "vitest";
 import { banner } from "../src/banner.js";
 
@@ -30,19 +31,21 @@ test("leaves out the logo when it does not fit", () => {
 
 test("shows what is behind a model that has its own name", () => {
   const server = { baseUrl: "http://192.168.1.20:8081/v1", apiKey: "fake-lab" };
-  const models = new Map([
+  const models = new Map<string, Target>([
     ["ollama/a", ollama("a")],
     ["fast", openai("b")],
     ["lab-two", { ...server, model: "my-model" }],
-    ["same", { ...server, model: "same" }],
+    ["same", { ...server, model: "same", fallback: "fast" }],
+    ["openai/b", { ...openai("b"), fallback: "fast" }],
   ]);
   const screen = plain(banner({ ...info, models }, 120, true));
   const start = screen.split("\n").find((line) => line.includes("Models"))!.indexOf("ollama/a");
-  expect(screen.split("\n").slice(5, 9).map((line) => line.slice(start))).toEqual([
+  expect(screen.split("\n").slice(5, 10).map((line) => line.slice(start))).toEqual([
     "ollama/a",
-    "fast     →  openai/b",
-    "lab-two  →  my-model at 192.168.1.20:8081",
-    "same     →  192.168.1.20:8081",
+    "fast      →  openai/b",
+    "lab-two   →  my-model at 192.168.1.20:8081",
+    "same      →  192.168.1.20:8081, then fast",
+    "openai/b  →  then fast",
   ]);
   expect(screen).not.toContain("fake-");
 });

@@ -9,3 +9,6 @@
 ## HTTP
 
 `GET /chat`: 200 with HTML when started with `--chat`, otherwise 404. No key.
+
+`GET /favicon.ico`: 200 with the Yeti logo as `image/svg+xml`, always. No key, because it holds no data. The page shows the
+same logo, and its security policy also allows pictures from Yeti itself.

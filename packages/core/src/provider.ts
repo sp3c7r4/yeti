@@ -1,9 +1,41 @@
+import { connect } from "node:net";
+
+const CONNECT_MS = 3000;
+
 export interface Target {
   /** Ends in /v1. */
   baseUrl: string;
   /** The provider's own name for the model. */
   model: string;
   apiKey?: string;
+  /** The gateway name of the model that answers when this one cannot. Fallbacks must not form a circle. */
+  fallback?: string;
+}
+
+/**
+ * Whether the provider accepts a connection within 3 seconds. fetch has no such limit that works on both Bun and Node,
+ * and waits for minutes when a machine is off. A busy provider still passes, because its system accepts the connection.
+ */
+export function reachable({ baseUrl }: Target, signal: AbortSignal): Promise<boolean> {
+  const { protocol, hostname, port } = new URL(baseUrl);
+  return new Promise((resolve) => {
+    const socket = connect({
+      host: hostname.replace(/^\[(.*)\]$/, "$1"),
+      port: Number(port) || (protocol === "https:" ? 443 : 80),
+    });
+    const end = (result: boolean) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      socket.destroy();
+      resolve(result);
+    };
+    const stop = () => end(false);
+    const timer = setTimeout(stop, CONNECT_MS);
+    signal.addEventListener("abort", stop);
+    socket.on("error", stop);
+    socket.on("connect", () => end(true));
+    if (signal.aborted) stop();
+  });
 }
 
 export function sendChat(target: Target, body: string, signal: AbortSignal): Promise<Response> {

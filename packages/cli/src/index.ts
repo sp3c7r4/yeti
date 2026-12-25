@@ -1,9 +1,10 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
-import { isLoopback, startGateway } from "@yeti/core";
+import { isLoopback, startGateway, type RequestLog } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
+import { logLine, wantsColor } from "./log.js";
 
 function readVersion(): string {
   return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -17,7 +18,10 @@ async function main() {
   liftRequestLimit();
 
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
-  const gateway = await startGateway({ ...options, log: console.error }).catch((error: NodeJS.ErrnoException) => {
+  const color = wantsColor(process.env);
+  /* @info - in a terminal, console.error on Bun would paint the whole line red */
+  const log = (request: RequestLog) => void process.stderr.write(`${logLine(request, color && process.stderr.isTTY)}\n`);
+  const gateway = await startGateway({ ...options, log }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") throw new Error(`Port ${options.port} is already in use. Choose another with --port.`);
     throw new Error(`Cannot listen on ${host}:${options.port} (${error.code}). Change --host or --port.`);
   });
@@ -41,7 +45,7 @@ async function main() {
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
-  console.log(banner({ version: readVersion(), url, models, access, chat }, process.stdout.columns, !process.env.NO_COLOR));
+  console.log(banner({ version: readVersion(), url, models, access, chat }, process.stdout.columns, color));
 }
 
 main().catch((error: Error) => {
