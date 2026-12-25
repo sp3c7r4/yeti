@@ -261,6 +261,28 @@ Yeti prints one line for each request, starting with how long your app waited fo
 In a terminal the time is in a colored box: green under 1 second, yellow under 5, and red when it is slower or the
 request failed.
 
+## See what each model uses
+
+> This is newer than v0.3.0. Until v0.4.0 is out, [build Yeti from source](#contributing) to use it.
+
+Yeti counts requests, failures, waiting time and tokens for each model. The log shows the tokens of a request:
+
+```
+318ms /v1/chat/completions fast 200 30 in, 4 out
+```
+
+And this shows the totals since Yeti started:
+
+```bash
+curl http://127.0.0.1:8080/v1/usage
+```
+
+- **Only real numbers.** Yeti counts what the provider reports and never guesses. An answer without a report is `uncounted`, such
+  as one your app stopped halfway. The provider can still charge for it.
+- **Streams count too.** Yeti asks Ollama, OpenAI and Anthropic for the tokens of a stream, and hides that extra part from apps that
+  did not ask for it. Model files and servers with a `url` get your request unchanged.
+- **Nothing private.** No prompts, answers or keys are kept. The counts are gone when Yeti stops.
+
 ## Share it on your network
 
 Choose a key, then let other machines in:
@@ -332,6 +354,7 @@ Keys are read from environment variables, so they do not show up in the process 
 | --- | --- |
 | `POST /v1/chat/completions` | Chat, with or without streaming |
 | `GET /v1/models` | List your models |
+| `GET /v1/usage` | Requests, failures and tokens for each model |
 | `GET /health` | Check that Yeti is running |
 | `GET /chat` | The chat page, with `--chat` |
 | `GET /favicon.ico` | The Yeti logo |

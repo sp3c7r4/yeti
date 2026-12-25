@@ -12,6 +12,8 @@ export interface Target {
   fallback?: string;
   /** Seconds to wait for the answer to start. No limit when missing. */
   timeout?: number;
+  /** Knows `stream_options.include_usage`. Other servers can refuse a field they do not know. */
+  asksUsage?: boolean;
   /** Runs from a model file through llama.cpp. */
   local?: boolean;
 }

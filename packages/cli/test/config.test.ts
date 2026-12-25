@@ -44,9 +44,9 @@ const lab = (line: string) => `models:\n  - name: lab\n    ${line}\n`;
 
 const FULL = {
   models: new Map([
-    ["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1" }],
-    ["fast", { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "fake-openai" }],
-    ["claude", { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" }],
+    ["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", asksUsage: true, model: "llama3.1" }],
+    ["fast", { baseUrl: "https://api.openai.com/v1", asksUsage: true, model: "gpt-4o-mini", apiKey: "fake-openai" }],
+    ["claude", { baseUrl: "https://api.anthropic.com/v1", asksUsage: true, model: "claude-opus-5-6", apiKey: "fake-anthropic" }],
     ["lab", { baseUrl: "http://192.168.1.20:8081/v1", model: "my-model", apiKey: "fake-lab", fallback: "ollama/llama3.1" }],
   ]),
   host: "127.0.0.1",
@@ -83,7 +83,7 @@ models:
   expect([...models]).toEqual([
     ["qwen", { file: `${folder}/models/qwen.gguf`, context: 8192, timeout: 60, fallback: "ollama/a" }],
     ["b", { file: `${folder}/a b.gguf` }],
-    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", model: "a" }],
+    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", asksUsage: true, model: "a" }],
   ]);
   expect(llama).toBe(`${folder}/llama-server`);
   expect((await load(yaml.replace(/^llama.*\n/, ""), { PATH: folder })).llama).toBe(`${folder}/llama-server`);
@@ -220,7 +220,7 @@ test.each([
     "models[0].file cannot be combined with model, url or key",
   ]),
   ...["0", "255", "4096.5", '"4096"', ""].map((value) => [file(`models/qwen.gguf\n    context: ${value}`), CONTEXT]),
-  [`${ONE}    context: 4096\n`, "models[0].context needs a file"],
+  [`${ONE}    context: 4096\n`, "models[0].context is only for a model with a file. Remove it, or add a file."],
   [`llama: plain\n${file("models/qwen.gguf")}`, "llama must be the path of the llama-server program"],
   [`llama: 4\n${ONE}`, "llama must be a path, such as /opt/llama.cpp/llama-server"],
   ["models:\n  - name: 'hunter2\n", "line 3 is not valid YAML. Check the spaces and quotes."],

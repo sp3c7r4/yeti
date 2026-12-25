@@ -12,7 +12,7 @@ const parse = (args: string, env = {}) => {
 
 test("one Ollama model with defaults", () => {
   expect(parse("--model ollama/llama3.1")).toEqual({
-    models: new Map([["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1" }]]),
+    models: new Map([["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", asksUsage: true, model: "llama3.1" }]]),
     host: "127.0.0.1",
     port: 8080,
     key: undefined,
@@ -24,6 +24,7 @@ test("several models, and OpenAI with its key", () => {
   expect([...models.keys()]).toEqual(["ollama/a", "openai/gpt-4o-mini"]);
   expect(models.get("openai/gpt-4o-mini")).toEqual({
     baseUrl: "https://api.openai.com/v1",
+    asksUsage: true,
     model: "gpt-4o-mini",
     apiKey: "fake-openai",
   });
@@ -35,8 +36,8 @@ test("OpenAI and Anthropic each get only their own key", () => {
     ANTHROPIC_API_KEY: " fake-anthropic\n",
   });
   expect([...models.values()]).toEqual([
-    { baseUrl: "https://api.openai.com/v1", model: "a", apiKey: "fake-openai" },
-    { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" },
+    { baseUrl: "https://api.openai.com/v1", asksUsage: true, model: "a", apiKey: "fake-openai" },
+    { baseUrl: "https://api.anthropic.com/v1", asksUsage: true, model: "claude-opus-5-6", apiKey: "fake-anthropic" },
   ]);
 });
 
@@ -148,7 +149,7 @@ test("a model file is named after itself, and llama-server is found on the PATH"
   const { models, llama: found } = parse(`--model ${folder}/qwen.gguf --model ollama/a`, { PATH: `/nope:${folder}` });
   expect([...models]).toEqual([
     ["qwen", { file: `${folder}/qwen.gguf` }],
-    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", model: "a" }],
+    ["ollama/a", { baseUrl: "http://127.0.0.1:11434/v1", asksUsage: true, model: "a" }],
   ]);
   expect(found).toBe(llama);
 });

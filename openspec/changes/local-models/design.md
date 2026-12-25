@@ -61,7 +61,7 @@ models:
 | Two flags with one file name | `More than one model file would be named 'qwen'. Name them yourself in a config file.` |
 | No temporary folder | `Cannot make a folder in /nope (ENOENT). Check TMPDIR.` |
 | Two kinds at once | `yeti.yaml: models[0].file cannot be combined with model, url or key` |
-| `context` without `file` | `yeti.yaml: models[0].context needs a file` |
+| `context` without `file` | `yeti.yaml: models[0].context is only for a model with a file. Remove it, or add a file.` |
 | Bad `context` | `yeti.yaml: models[0].context must be a whole number of at least 256` |
 | `llama` is not a program | `yeti.yaml: llama must be the path of the llama-server program` |
 | Same problems with a flag | `The model file './qwen.gguf' cannot be read (ENOENT). Check the path.` |

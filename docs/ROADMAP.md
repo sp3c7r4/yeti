@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None. v0.3.0 holds everything after `anthropic` in the list below.
+None. v0.3.0 holds everything from `local-models` to `edgetest/` in the list below. v0.4.0 will hold what follows.
 
 ## Backlog
 
@@ -14,12 +14,11 @@ None. v0.3.0 holds everything after `anthropic` in the list below.
 - Local models: `kill -9` or a closed terminal in the first milliseconds of a start can leave `llama-server` running. Closing
   this gap needs a small fixed shell script, which `AGENTS.md` does not allow now.
 - Local models: a crash can give a plain text error that is labelled as JSON.
-- Limits, metrics and the rest of the web UI (the chat page exists).
+- Limits, saved usage, Prometheus metrics and the rest of the web UI (the chat page exists).
 - Choose a linter.
 - Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.
 - Test Bun's `--smol` for lower memory use under load.
 - Mark a provider that breaks midway in the log, apart from a client that leaves.
-- When usage is counted, mark requests answered by a fallback.
 - Installer: show progress. A slow download is silent for minutes.
 - Test the ARM64 program on a real Raspberry Pi, and local models on ARM64.
 - Keep the browser checks for the chat page in the repo (needs a new dependency).
@@ -42,3 +41,4 @@ None. v0.3.0 holds everything after `anthropic` in the list below.
 | 2026-12-25 | `model-table`: the models in a table on the startup screen | tests on Bun, Node and the program, real terminal |
 | 2026-12-25 | `answer-timeout`: a model that hangs moves to its fallback | tests on Bun, Node and the program, review, a paused real model |
 | 2026-12-25 | `edgetest/`: Yeti with a model on small devices made with Docker | Qwen 2.5 0.5B: 12 tokens/s with 1 GB and 1 core, 30 with 4 GB and 4 cores, 2 to 4 with 512 MB, where a large context ran out of memory and the fallback answered |
+| 2026-12-25 | `usage`: requests, failures and tokens for each model | tests on Bun, Node and the program, review, real Ollama, OpenAI and llama.cpp |

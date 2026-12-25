@@ -115,7 +115,7 @@ function readModels(source: string, folder: string, env: Env) {
       }
       continue;
     }
-    if (context) throw new Error(`${place}.context needs a file`);
+    if (context) throw new Error(`${place}.context is only for a model with a file. Remove it, or add a file.`);
     const model = written ?? name;
     if (key && !url) throw new Error(`${place}.key needs a url`);
     const apiKey = key && readKey(env, key);

@@ -103,9 +103,9 @@ export function providerTarget(name: string, env: Env): Target | string | undefi
   const provider = PROVIDERS.find((provider) => provider.name === prefix);
   if (!provider || !model) return;
   const { baseUrl, keyName } = provider;
-  if (!keyName) return { baseUrl, model };
+  if (!keyName) return { baseUrl, asksUsage: true, model };
   const apiKey = readKey(env, keyName);
-  return apiKey ? { baseUrl, model, apiKey } : keyName;
+  return apiKey ? { baseUrl, asksUsage: true, model, apiKey } : keyName;
 }
 
 /** The full path of a model file. */

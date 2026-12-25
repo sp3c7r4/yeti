@@ -42,6 +42,10 @@ const server = createServer(async (req, res) => {
   if (say === "die") process.exit(1);
   if (say === "fail") return res.writeHead(500).end();
   if (!stream) return res.end(JSON.stringify({ pid: process.pid, model, preset, folder: flag("--models-preset"), args: process.argv, env: process.env }));
+  if (say === "timings") {
+    const timings = { cache_n: 29, prompt_n: 1, predicted_n: 4 };
+    return res.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{}], timings, asked: "stream_options" in JSON.parse(text) })}\n\ndata: [DONE]\n\n`);
+  }
   res.writeHead(200, { "content-type": "text/event-stream" }).write('data: {"part":1}\n\n');
   res.write(say === "half" ? "\nproxy error: Failed to read connection" : "data: [DO");
   setTimeout(() => res.end(say === "half" ? "" : "NE]\n\n"), 20);

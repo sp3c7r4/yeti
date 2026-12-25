@@ -16,6 +16,8 @@ test.each([
   [{ ...entry, firstMs: 4999, totalMs: 4999 }, YELLOW, "  5.0s /v1/chat/completions fast 200"],
   [{ ...entry, firstMs: 5000, totalMs: 5000 }, RED, "  5.0s /v1/chat/completions fast 200"],
   [{ ...entry, interrupted: true }, GREEN, " 103ms /v1/chat/completions fast 200 interrupted"],
+  [{ ...entry, tokens: { input: 30, output: 4 } }, GREEN, " 103ms /v1/chat/completions fast 200 30 in, 4 out"],
+  [{ ...entry, totalMs: 1234, tokens: { input: 12345, output: 0 } }, GREEN, " 103ms /v1/chat/completions fast 200 total 1.2s 12345 in, 0 out"],
   [{ ...entry, status: 502, firstMs: 3, totalMs: 3 }, RED, "   3ms /v1/chat/completions fast 502"],
   [{ ...entry, status: 401, firstMs: 3, totalMs: 3 }, RED, "   3ms /v1/chat/completions fast 401"],
   [{ ...entry, status: undefined, model: undefined, interrupted: true }, RED, " 103ms /v1/chat/completions no answer"],

@@ -300,3 +300,11 @@ test.each(["never answers", "is stopped", "leaves a helper"])("leaves nothing be
   await vi.waitFor(() => expect(alive(pid)).toBe(false));
   expect(readFileSync(join(folder, "env"), "utf8")).not.toContain("fake-");
 });
+
+test("counts the tokens of a model file without changing its stream", async () => {
+  const { chat, logs } = await start([["a", { file: "/a.gguf" }]]);
+  expect(await (await chat({ model: "a", stream: true, say: "timings" })).text()).toBe(
+    'data: {"choices":[{}],"timings":{"cache_n":29,"prompt_n":1,"predicted_n":4},"asked":false}\n\ndata: [DONE]\n\n',
+  );
+  await vi.waitFor(() => expect(logs[0]).toMatchObject({ tokens: { input: 30, output: 4 } }));
+});

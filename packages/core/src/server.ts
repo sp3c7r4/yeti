@@ -9,6 +9,7 @@ import { CHAT_HEADERS, CHAT_PAGE } from "./chat.js";
 import { startLlama, type LocalModel } from "./llama.js";
 import { LOGO } from "./logo.js";
 import { reachable, sendChat, type Target } from "./provider.js";
+import { askForTokens, Usage, watchAnswer, watchStream, type Tokens, type Watcher } from "./usage.js";
 
 /** A finished request. Holds no content, key or query. */
 export interface RequestLog {
@@ -21,6 +22,16 @@ export interface RequestLog {
   /** Until the first part of the answer. */
   firstMs: number;
   totalMs: number;
+  /** What the provider reported. */
+  tokens?: Tokens;
+}
+
+/** The model that a request went to last. */
+interface Try {
+  model: string;
+  startedAt: number;
+  works: boolean;
+  tokens?: Tokens;
 }
 
 export interface GatewayOptions {
@@ -70,21 +81,32 @@ function fail(c: Context, status: 400 | 401 | 403 | 404 | 413 | 415 | 500 | 502 
  * The provider's stream, except that a break closes the client connection instead of raising an error. With `ending`, a
  * stream that finishes without it counts as broken.
  */
-function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: () => void, ending = ""): ReadableStream<Uint8Array> {
+function relay(
+  source: ReadableStream<Uint8Array>,
+  onData: () => void,
+  onBreak: () => void,
+  ending = "",
+  watcher?: Watcher,
+): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   let tail = "";
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         try {
-          const { done, value } = await reader.read();
-          if (done && !tail.includes(ending)) onBreak();
-          else if (done) controller.close();
-          else {
-            onData();
-            if (ending) tail = (tail + Buffer.from(value).toString("latin1")).slice(-32);
-            controller.enqueue(value);
+          let next: Uint8Array | undefined;
+          let ended = false;
+          while (!next && !ended) {
+            const { done, value } = await reader.read();
+            ended = done;
+            if (value && ending) tail = (tail + Buffer.from(value).toString("latin1")).slice(-32);
+            next = done ? watcher?.end() : watcher ? watcher.push(value) : value;
           }
+          if (next) {
+            onData();
+            controller.enqueue(next);
+          } else if (!tail.includes(ending)) onBreak();
+          else controller.close();
         } catch {
           /* @info - the server adapter prints errors it sees, and these can contain part of the completion */
           onBreak();
@@ -142,7 +164,8 @@ async function ask(target: Target, body: string, signal: AbortSignal): Promise<R
 }
 
 function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<string, Target>) {
-  const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number } }>();
+  const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number; last?: Try } }>();
+  const usage = new Usage(models.keys());
   const keyHash = key ? sha256(key) : undefined;
 
   app.onError((_, c) => fail(c, 500, "internal_error", "Yeti hit an unexpected error"));
@@ -155,6 +178,21 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
     const start = performance.now();
     outgoing.once("close", () => {
       const end = performance.now();
+      const interrupted = !outgoing.writableFinished;
+      const firstAt = c.get("firstAt");
+      const last = c.get("last");
+      if (last) {
+        const counts = usage.of(last.model);
+        if (interrupted) counts.interrupted++;
+        else if (!last.works) counts.failed++;
+        if (last.works && firstAt) {
+          counts.answers++;
+          counts.firstMs += firstAt - last.startedAt;
+        }
+        counts.input += last.tokens?.input ?? 0;
+        counts.output += last.tokens?.output ?? 0;
+        if ((interrupted || last.works) && !last.tokens) counts.uncounted++;
+      }
       log?.({
         /* @info - the raw path, because the decoded one can hold codes that control a terminal */
         path: (incoming.url ?? "")
@@ -164,9 +202,10 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
           .slice(0, 200),
         model: c.get("model"),
         status: outgoing.headersSent ? outgoing.statusCode : undefined,
-        interrupted: !outgoing.writableFinished,
-        firstMs: Math.round((c.get("firstAt") ?? end) - start),
+        interrupted,
+        firstMs: Math.round((firstAt ?? end) - start),
         totalMs: Math.round(end - start),
+        tokens: last?.tokens,
       });
     });
     return next();
@@ -195,6 +234,8 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       data: [...models.keys()].map((id) => ({ id, object: "model", created: 0, owned_by: "yeti" })),
     }),
   );
+
+  app.get("/v1/usage", (c) => c.json(usage.report()));
 
   app.post(
     "/v1/chat/completions",
@@ -229,13 +270,21 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       const headers = new Headers();
       let upstream: Response | undefined;
       let late: boolean;
+      let last: Try;
+      let hidesReport: boolean;
       for (let failed = ""; ; ) {
+        last = { model: name, startedAt: performance.now(), works: false };
+        c.set("last", last);
+        usage.of(name).requests++;
+        if (failed) usage.of(name).asFallback++;
+        const asking = target.asksUsage ? askForTokens(body) : undefined;
+        hidesReport = asking !== undefined;
         const fallback = models.get(target.fallback ?? "");
         const limit = new AbortController();
         const timer = target.timeout && setTimeout(() => limit.abort(), target.timeout * 1000);
         const either = timer ? AbortSignal.any([signal, limit.signal]) : signal;
         if (target.baseUrl && (!fallback || (await reachable(target, either)))) {
-          upstream = await ask(target, JSON.stringify({ ...body, model: target.model }), either);
+          upstream = await ask(target, JSON.stringify({ ...(asking ?? body), model: target.model }), either);
           if (timer && upstream?.ok) upstream = await started(upstream).catch(() => undefined);
         }
         clearTimeout(timer);
@@ -246,6 +295,7 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
         const works = upstream && upstream.status !== 429 && upstream.status < 500;
         if (works || !fallback || signal.aborted) break;
 
+        usage.of(name).failed++;
         failed += `${name} ${late ? "timeout" : (upstream?.status ?? "unreachable")} > `;
         void upstream?.body?.cancel().catch(() => {});
         upstream = undefined;
@@ -263,12 +313,17 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
         const value = upstream.headers.get(name);
         if (value) headers.set(name, value);
       }
+      last.works = upstream.ok;
+      const isStream = headers.get("content-type")?.startsWith("text/event-stream");
+      const onTokens = (tokens: Tokens) => void (last.tokens = tokens);
+      const watcher = isStream ? watchStream(onTokens, hidesReport) : watchAnswer(onTokens);
       const stream = upstream.body && relay(
         upstream.body,
         () => c.get("firstAt") ?? c.set("firstAt", performance.now()),
         () => c.env.outgoing.destroy(),
         /* @info - when a model crashes midway, llama.cpp ends the stream as if the answer were complete */
-        target.local && headers.get("content-type")?.startsWith("text/event-stream") ? "[DONE]" : "",
+        target.local && isStream ? "[DONE]" : "",
+        upstream.ok ? watcher : undefined,
       );
       return new Response(stream, { status: upstream.status, headers });
     },
