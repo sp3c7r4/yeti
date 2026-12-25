@@ -80,24 +80,21 @@ export function parseBaseUrl(value: string): string | undefined {
   return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1`;
 }
 
-const PROVIDERS: { name: string; baseUrl: string; keyName?: string }[] = [
-  { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1" },
-  { name: "openai", baseUrl: "https://api.openai.com/v1", keyName: "OPENAI_API_KEY" },
+const PROVIDERS: { name: string; label: string; baseUrl: string; keyName?: string }[] = [
+  { name: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434/v1" },
+  { name: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", keyName: "OPENAI_API_KEY" },
   /* @info - Anthropic's OpenAI-compatible address, so requests need no translation. It has no prompt caching. */
-  { name: "anthropic", baseUrl: "https://api.anthropic.com/v1", keyName: "ANTHROPIC_API_KEY" },
+  { name: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", keyName: "ANTHROPIC_API_KEY" },
 ];
 
 /** For error messages: `ollama/<model>, openai/<model>, ...` */
 export const providerNames = () => PROVIDERS.map(({ name }) => `${name}/<model>`).join(", ");
 
-/** What a model name stands for, or undefined when the name already says it. */
-export function behind(name: string, target: Target | LocalModel): string | undefined {
-  if ("file" in target) return `${basename(target.file)}, on this machine`;
-  const { baseUrl, model } = target;
-  const provider = PROVIDERS.find((provider) => provider.baseUrl === baseUrl)?.name;
-  if (provider) return name === `${provider}/${model}` ? undefined : `${provider}/${model}`;
-  const { host } = new URL(baseUrl);
-  return name === model ? host : `${model} at ${host}`;
+/** Where a model runs, and its name there. */
+export function behind(target: Target | LocalModel): [place: string, realName: string] {
+  if ("file" in target) return ["This machine", basename(target.file)];
+  const provider = PROVIDERS.find(({ baseUrl }) => baseUrl === target.baseUrl);
+  return [provider?.label ?? new URL(target.baseUrl).host, target.model];
 }
 
 /** Undefined when the name has no known provider, and the name of the variable when its key is not set. */

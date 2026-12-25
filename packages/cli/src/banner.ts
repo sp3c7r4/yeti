@@ -34,6 +34,15 @@ export interface BannerInfo {
   cards?: GraphicsCard[];
 }
 
+const shorten = (text: string) => (text.length > 30 ? `${text.slice(0, 18)}…${text.slice(-11)}` : text);
+
+/** With headings. shortcut: counts characters, so wide ones such as emoji move the border. Measure them if people use them. */
+function modelRows(models: BannerInfo["models"]): string[][] {
+  const rows = [...models].map(([name, target]) => [name, ...behind(target).map(shorten), target.fallback ?? ""]);
+  const table = [["Model", "Runs on", "Real name", "Backup"], ...rows];
+  return rows.some((row) => row[3]) ? table : table.map((row) => row.slice(0, 3));
+}
+
 export function banner({ version, url, models, access, chat, cards }: BannerInfo, columns: number, color: boolean): string {
   const paint = (code: string, text: string) => (color && text ? `\x1b[${code}m${text}\x1b[0m` : text);
   const blue = (text: string, row: number, rows: number) => paint(`38;5;${BLUES[Math.floor((row / rows) * BLUES.length)]}`, text);
@@ -43,11 +52,6 @@ export function banner({ version, url, models, access, chat, cards }: BannerInfo
     const start = `${label.padEnd(9)} `;
     return [start + value + note, paint("2", start) + paint(code, value) + paint("2", note)];
   };
-  const named = [...models].map(([name, target]) => ({
-    name,
-    target: [behind(name, target), target.fallback && `then ${target.fallback}`].filter(Boolean).join(", "),
-  }));
-  const width = Math.max(...named.map(({ name, target }) => (target ? name.length : 0)));
   const title = TITLE.split(" ").map((letter, index) => paint(`1;38;5;${BLUES[index]}`, letter)).join(" ");
   const cardLines = ({ name, megabytes }: GraphicsCard): [string, string][] => {
     const known = CARD_LOGOS.find(({ maker }) => maker.test(name));
@@ -64,15 +68,9 @@ export function banner({ version, url, models, access, chat, cards }: BannerInfo
     ["", ""],
     field("Address", url, "1;4"),
     ...(chat ? [field("Chat", chat, "1;4")] : []),
-    ...named.map(({ name, target }, index) => {
-      const label = index ? "" : named.length > 1 ? "Models" : "Model";
-      return field(label, name, "38;5;45", target && `${" ".repeat(width - name.length)}  →  ${target}`);
-    }),
     field("Access", access, "0"),
     ...(cards?.length === 0 ? [field("Runs on", "Processor (no graphics card found)", "0")] : []),
     ...(cards ?? []).flatMap(cardLines),
-    ["", ""],
-    ["Press Ctrl+C to stop", paint("2", "Press Ctrl+C to stop")],
   ];
 
   const withLogo = LOGO_WIDTH + Math.max(...lines.map(([text]) => text.length)) + 2 <= columns;
@@ -82,5 +80,19 @@ export function banner({ version, url, models, access, chat, cards }: BannerInfo
     const left = withLogo ? blue(logo, row, LOGO.length) + " ".repeat(LOGO_WIDTH - logo.length) : "";
     return `  ${left}${lines[row]?.[1] ?? ""}`.trimEnd();
   });
-  return `\n${screen.join("\n")}\n`;
+  const table = modelRows(models);
+  const widths = table[0]!.map((_, column) => Math.max(...table.map((row) => row[column]!.length)));
+  const border = (left: string, middle: string, right: string) =>
+    paint("2", left + widths.map((width) => "─".repeat(width + 2)).join(middle) + right);
+  const [head, ...body] = table.map((row, index) => {
+    const cells = row.map((text, column) => ` ${paint(index === 0 ? "2" : column === 0 ? "38;5;45" : "0", text)}${" ".repeat(widths[column]! - text.length)} `);
+    return `${paint("2", "│")}${cells.join(paint("2", "│"))}${paint("2", "│")}`;
+  });
+  const tableWidth = widths.reduce((sum, width) => sum + width + 3, 1);
+  const list =
+    tableWidth + 2 <= columns
+      ? [border("┌", "┬", "┐"), head!, border("├", "┼", "┤"), ...body, border("└", "┴", "┘")]
+      : [paint("2", "Models"), ...[...models.keys()].map((name) => paint("38;5;45", name))];
+  const below = ["", ...list, "", paint("2", "Press Ctrl+C to stop")].map((line) => line && `  ${line}`);
+  return `\n${[...screen, ...below].join("\n")}\n`;
 }

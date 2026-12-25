@@ -25,33 +25,38 @@ test("leaves out the logo when it does not fit", () => {
   const screen = plain(banner(info, 50, true));
   expect(screen).not.toContain(LOGO);
   expect(screen).toContain(info.url);
-  const long = { ...info, models: new Map([["x".repeat(80), ollama("a")]]) };
-  expect(plain(banner(long, 100, true))).not.toContain(LOGO);
 });
 
-test("shows what is behind a model that has its own name", () => {
+test("shows every model in a table, below the logo", () => {
   const server = { baseUrl: "http://192.168.1.20:8081/v1", apiKey: "fake-lab" };
   const models = new Map<string, Target | LocalModel>([
     ["ollama/a", ollama("a")],
     ["fast", openai("b")],
     ["claude", { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" }],
-    ["qwen", { file: "/models/qwen2.5.gguf", fallback: "claude" }],
+    ["qwen", { file: "/models/sha256-c5396e06af294bd101b30dce59131a76.gguf", fallback: "claude" }],
     ["lab-two", { ...server, model: "my-model" }],
-    ["same", { ...server, model: "same", fallback: "fast" }],
-    ["openai/b", { ...openai("b"), fallback: "fast" }],
   ]);
-  const screen = plain(banner({ ...info, models }, 120, true));
-  const start = screen.split("\n").find((line) => line.includes("Models"))!.indexOf("ollama/a");
-  expect(screen.split("\n").slice(5, 12).map((line) => line.slice(start))).toEqual([
-    "ollama/a",
-    "fast      →  openai/b",
-    "claude    →  anthropic/claude-opus-5-6",
-    "qwen      →  qwen2.5.gguf, on this machine, then claude",
-    "lab-two   →  my-model at 192.168.1.20:8081",
-    "same      →  192.168.1.20:8081, then fast",
-    "openai/b  →  then fast",
-  ]);
-  expect(screen).not.toContain("fake-");
+  const table = [
+    "┌──────────┬───────────────────┬────────────────────────────────┬────────┐",
+    "│ Model    │ Runs on           │ Real name                      │ Backup │",
+    "├──────────┼───────────────────┼────────────────────────────────┼────────┤",
+    "│ ollama/a │ Ollama            │ a                              │        │",
+    "│ fast     │ OpenAI            │ b                              │        │",
+    "│ claude   │ Anthropic         │ claude-opus-5-6                │        │",
+    "│ qwen     │ This machine      │ sha256-c5396e06af2…131a76.gguf │ claude │",
+    "│ lab-two  │ 192.168.1.20:8081 │ my-model                       │        │",
+    "└──────────┴───────────────────┴────────────────────────────────┴────────┘",
+  ];
+  const lines = plain(banner({ ...info, models }, 80, true)).split("\n");
+  expect(lines.slice(10, -3).map((line) => line.slice(2))).toEqual(table);
+  expect(lines.join()).toContain(LOGO);
+  expect(lines.join()).not.toContain("fake-");
+  const narrow = plain(banner({ ...info, models }, 75, true)).split("\n");
+  expect(narrow.slice(-9)).toEqual(["  Models", ...[...models.keys()].map((name) => `  ${name}`), "", "  Press Ctrl+C to stop", ""]);
+});
+
+test("leaves out the backup column when no model has one", () => {
+  expect(plain(banner(info, 100, true))).toContain("│ Model    │ Runs on │ Real name │\n");
 });
 
 test("uses no color codes without color", () => {
@@ -61,7 +66,7 @@ test("uses no color codes without color", () => {
 test("shows the graphics cards, with a logo for NVIDIA and AMD", () => {
   const nvidia = { name: "NVIDIA GeForce GTX 1050", megabytes: 3071 };
   const show = (cards?: { name: string; megabytes: number }[]) =>
-    plain(banner({ ...info, cards }, 40, true)).split("\n").slice(8, -2).map((line) => line.slice(2));
+    plain(banner({ ...info, cards }, 40, true)).split("\n").slice(6, -9).map((line) => line.slice(2));
   expect(show([nvidia])).toEqual(["", "⡠⢒⡒⣭⡙⢿⣿   NVIDIA GeForce GTX 1050", "⠑⠬⠥⣋⣴⣿⣿   3 GB", ""]);
   expect(show([{ name: "AMD Radeon RX 7600", megabytes: 8176 }])).toEqual(["", "⢙⠛⠛⣿   AMD Radeon RX 7600", "⣿⣤⠄⠻   8 GB", ""]);
   expect(show([nvidia, { name: "Intel Arc A770", megabytes: 16225 }])).toEqual([
