@@ -41,9 +41,9 @@ jobs:
         run: |
           mkdir package
           cp dist/yeti LICENSE package/
-          for name in hono @hono/node-server; do
-            echo "== $name"
-            cat "packages/core/node_modules/$name/LICENSE"
+          for path in core/node_modules/hono core/node_modules/@hono/node-server cli/node_modules/yaml cli/node_modules/zod; do
+            echo "== ${path#*/node_modules/}"
+            cat "packages/$path/LICENSE"
           done > package/THIRD-PARTY-LICENSES
           echo "== Bun: https://bun.com/docs/project/license" >> package/THIRD-PARTY-LICENSES
           tar -czf "yeti-linux-${{ matrix.cpu }}.tar.gz" -C package yeti LICENSE THIRD-PARTY-LICENSES

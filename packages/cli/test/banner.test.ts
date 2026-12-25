@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import { banner } from "../src/banner.js";
 
-const info = { version: "1.2.3", url: "http://127.0.0.1:8080/v1", models: ["ollama/a", "openai/b"], access: "This machine only" };
+const ollama = (model: string) => ({ baseUrl: "http://127.0.0.1:11434/v1", model });
+const openai = (model: string) => ({ baseUrl: "https://api.openai.com/v1", model, apiKey: "fake-openai" });
+
+const info = { version: "1.2.3", url: "http://127.0.0.1:8080/v1", models: new Map([["ollama/a", ollama("a")], ["openai/b", openai("b")]]), access: "This machine only" };
 const plain = (text: string) => text.replace(/\x1b\[[\d;]*m/g, "");
 const LOGO = "▟█";
 
@@ -21,8 +24,27 @@ test("leaves out the logo when it does not fit", () => {
   const screen = plain(banner(info, 50, true));
   expect(screen).not.toContain(LOGO);
   expect(screen).toContain(info.url);
-  const long = { ...info, models: ["x".repeat(80)] };
+  const long = { ...info, models: new Map([["x".repeat(80), ollama("a")]]) };
   expect(plain(banner(long, 100, true))).not.toContain(LOGO);
+});
+
+test("shows what is behind a model that has its own name", () => {
+  const server = { baseUrl: "http://192.168.1.20:8081/v1", apiKey: "fake-lab" };
+  const models = new Map([
+    ["ollama/a", ollama("a")],
+    ["fast", openai("b")],
+    ["lab-two", { ...server, model: "my-model" }],
+    ["same", { ...server, model: "same" }],
+  ]);
+  const screen = plain(banner({ ...info, models }, 120, true));
+  const start = screen.split("\n").find((line) => line.includes("Models"))!.indexOf("ollama/a");
+  expect(screen.split("\n").slice(5, 9).map((line) => line.slice(start))).toEqual([
+    "ollama/a",
+    "fast     →  openai/b",
+    "lab-two  →  my-model at 192.168.1.20:8081",
+    "same     →  192.168.1.20:8081",
+  ]);
+  expect(screen).not.toContain("fake-");
 });
 
 test("uses no color codes without color", () => {

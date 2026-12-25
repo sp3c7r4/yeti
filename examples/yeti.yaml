@@ -1,0 +1,20 @@
+# Start with: yeti --config yeti.yaml
+version: 1
+
+server:
+  host: 127.0.0.1 # another address, such as 0.0.0.0, needs YETI_KEY to be set
+  port: 8080
+  chat: true # test your models in the browser at /chat
+
+models:
+  - name: ollama/llama3.1
+
+  # An OpenAI model under a name of your own. Needs OPENAI_API_KEY to be set.
+  # - name: fast
+  #   model: openai/gpt-4o-mini
+
+  # Any OpenAI-compatible server. The key is read from the environment variable LAB_KEY.
+  # - name: lab
+  #   model: my-model
+  #   url: http://192.168.1.20:8081
+  #   key: ${LAB_KEY}

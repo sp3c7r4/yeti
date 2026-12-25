@@ -12,5 +12,9 @@
     "test": "BUN_CONFIG_MAX_HTTP_REQUESTS=65535 bun --bun vitest run",
     "test:node": "vitest run"
   },
-  "dependencies": { "@yeti/core": "workspace:*" }
+  "dependencies": {
+    "@yeti/core": "workspace:*",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
 }

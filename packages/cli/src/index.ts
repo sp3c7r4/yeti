@@ -35,9 +35,9 @@ async function main() {
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;
   const chat = options.chat ? `${origin}/chat` : undefined;
-  const models = [...options.models.keys()];
+  const { models } = options;
   if (!process.stdout.isTTY || process.env.TERM === "dumb") {
-    return console.log(`Yeti is running at ${url}\nModels: ${models.join(", ")}${chat ? `\nChat: ${chat}` : ""}`);
+    return console.log(`Yeti is running at ${url}\nModels: ${[...models.keys()].join(", ")}${chat ? `\nChat: ${chat}` : ""}`);
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;

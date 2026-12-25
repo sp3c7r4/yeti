@@ -41,9 +41,9 @@ your apps ──>│  Yeti  │──>   OpenAI, in the cloud
              └────────┘      any OpenAI-compatible server
 ```
 
-- **Nothing to configure.** Name a model and it runs. There is no config file, database or account.
+- **Nothing to configure.** Name a model and it runs. No database, no account, and a config file only if you want one.
 - **Switch models, keep your code.** Going from local to cloud means changing one model name.
-- **Small.** One 45 MB program with nothing else to install.
+- **Small.** One 46 MB program with nothing else to install.
 - **Out of the way.** With 1,000 replies streaming at once, the first text took 102 ms through Yeti and 101 ms without
   it, using about 80 MB of memory. [See the test](openspec/changes/bun-engine/tasks.md).
 - **Private by default.** Yeti listens only on your own machine, and refuses to open to a network without a key. It
@@ -125,7 +125,39 @@ Add `"stream": true` to get the reply as it is written.
 | vLLM, `llama-server` or any OpenAI-compatible server | `yeti --model my-model --url http://127.0.0.1:8081` |
 | Local and cloud together | `yeti --model ollama/llama3.1 --model openai/gpt-4o-mini` |
 
-Anthropic is next on the list.
+Anthropic is on the list.
+
+## Keep your setup in a file
+
+Once you have a few models, put them in `yeti.yaml` instead of typing them each time:
+
+> The config file is newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use it.
+
+```yaml
+server:
+  port: 8080
+  chat: true
+
+models:
+  - name: ollama/llama3.1
+
+  - name: fast # your own name for it
+    model: openai/gpt-4o-mini
+
+  - name: lab # any OpenAI-compatible server
+    model: my-model
+    url: http://192.168.1.20:8081
+    key: ${LAB_KEY}
+```
+
+```bash
+yeti --config yeti.yaml
+```
+
+Your apps ask for `fast`, and you can change the model behind it without touching them. Restart Yeti after a change.
+
+Keys never go in the file. `${LAB_KEY}`, in capitals, tells Yeti to read the environment variable `LAB_KEY`, and it refuses to start if
+you paste a real key there. Start from [the example](examples/yeti.yaml), or see [every field](#reference).
 
 ## Chat page
 
@@ -159,10 +191,27 @@ put a reverse proxy in front of it on a network you do not trust.
 | --- | --- |
 | `--model <name>` | `ollama/<model>`, `openai/<model>`, or any name with `--url`. Repeat for more models. |
 | `--url <url>` | Use another OpenAI-compatible server (one model only) |
+| `--config <file>`, `-c` | Read models and settings from a YAML file. `--host`, `--port` and `--chat` override it. |
 | `--host <host>` | Address to listen on (default `127.0.0.1`) |
 | `--port <port>` | Port to listen on (default `8080`) |
 | `--chat` | Also serve a page at `/chat` to test your models in the browser |
 | `--help`, `--version` | Show help or the version |
+
+</details>
+
+<details>
+<summary><b>Config file</b></summary>
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `version` | `1` | The version of the file format |
+| `server.host` | `127.0.0.1` | Address to listen on. Other machines need `YETI_KEY` to be set. |
+| `server.port` | `8080` | Port to listen on |
+| `server.chat` | `false` | Also serve the chat page |
+| `models[].name` | required | The name your apps use, without spaces |
+| `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, or any name with `url` |
+| `models[].url` | none | Another OpenAI-compatible server |
+| `models[].key` | none | The key for that server, as `${NAME}` in capitals |
 
 </details>
 
@@ -175,7 +224,7 @@ Keys are read from environment variables, so they do not show up in the process 
 | --- | --- |
 | `OPENAI_API_KEY` | Your OpenAI key, for `openai/` models |
 | `YETI_KEY` | A key you choose. When set, apps must send it as a Bearer token. |
-| `YETI_UPSTREAM_KEY` | The key for the `--url` server, if it needs one |
+| `YETI_UPSTREAM_KEY` | The key for the `--url` server, if it needs one. Not used with a config file. |
 
 </details>
 
@@ -198,7 +247,8 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [x] **CLI gateway:** Ollama, OpenAI and OpenAI-compatible servers, with streaming
 - [x] **Chat page:** test models in the browser
 - [x] **Easy install:** ready-made programs for x64 and ARM
-- [ ] **More control:** Anthropic support and a YAML config file
+- [x] **Config file:** keep your models and settings in one YAML file
+- [ ] **More providers:** Anthropic support
 - [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [ ] **Production features:** fallback between models, usage limits, metrics and a full web UI
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
