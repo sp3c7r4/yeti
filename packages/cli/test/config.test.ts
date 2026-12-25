@@ -41,6 +41,7 @@ const FULL = {
   models: new Map([
     ["ollama/llama3.1", { baseUrl: "http://127.0.0.1:11434/v1", model: "llama3.1" }],
     ["fast", { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", apiKey: "fake-openai" }],
+    ["claude", { baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-6", apiKey: "fake-anthropic" }],
     ["lab", { baseUrl: "http://192.168.1.20:8081/v1", model: "my-model", apiKey: "fake-lab", fallback: "ollama/llama3.1" }],
   ]),
   host: "127.0.0.1",
@@ -48,7 +49,7 @@ const FULL = {
   key: undefined,
   chat: true,
 };
-const KEYS = { OPENAI_API_KEY: "fake-openai", LAB_KEY: "fake-lab", YETI_UPSTREAM_KEY: "fake-upstream" };
+const KEYS = { OPENAI_API_KEY: "fake-openai", ANTHROPIC_API_KEY: "fake-anthropic", LAB_KEY: "fake-lab", YETI_UPSTREAM_KEY: "fake-upstream" };
 const example = readFileSync(fileURLToPath(new URL("../../../examples/yeti.yaml", import.meta.url)), "utf8");
 
 test("the example works as it is, and with its commented models turned on", async () => {
@@ -77,10 +78,10 @@ test("a server without a key gets none from the environment", async () => {
   });
 });
 
-test("a url wins over a provider prefix, and gets no OpenAI key", async () => {
-  expect((await load("models:\n  - name: openai/x\n    url: http://pi\n", KEYS)).models.get("openai/x")).toEqual({
+test.each(["openai/x", "anthropic/x"])("a url wins over the prefix of %s, and gets no provider key", async (name) => {
+  expect((await load(`models:\n  - name: ${name}\n    url: http://pi\n`, KEYS)).models.get(name)).toEqual({
     baseUrl: "http://pi/v1",
-    model: "openai/x",
+    model: name,
     apiKey: undefined,
   });
 });
@@ -148,9 +149,10 @@ test.each([
   [chain("a: b", "b: c", "c: b"), "models[1].fallback leads back to the same model"],
   [`${ONE}    fallback: 4\n`, "models[0].fallback must be text without spaces, such as cloud"],
   [`${ONE}  - name: ollama/a\n`, "models[1].name 'ollama/a' is already used"],
-  ["models:\n  - name: llama3.1\n", "models[0].name 'llama3.1' must be ollama/<model>, openai/<model>, or have a url"],
-  ["models:\n  - name: a\n    model: b\n", "models[0].model 'b' must be ollama/<model>, openai/<model>, or have a url"],
+  ["models:\n  - name: llama3.1\n", "models[0].name 'llama3.1' must be ollama/<model>, openai/<model>, anthropic/<model>, or have a url"],
+  ["models:\n  - name: a\n    model: b\n", "models[0].model 'b' must be ollama/<model>, openai/<model>, anthropic/<model>, or have a url"],
   ["models:\n  - name: a\n    model: openai/b\n", "models[0] needs OPENAI_API_KEY to be set"],
+  ["models:\n  - name: a\n    model: anthropic/b\n", "models[0] needs ANTHROPIC_API_KEY to be set"],
   ...["nope", "http://user:hunter2@pi", "http://pi/?a=hunter2", "4", ""].map((url) => [lab(`url: ${url}`), URL_RULE]),
   ...["hunter2", "$hunter2", '"${LAB_KEY} hunter2"', "hunter2${LAB_KEY}", "${gsk_hunter2}", "${lab_key}", "[hunter2]", "4", ""].map((key) => [
     lab(`url: http://pi\n    key: ${key}`),

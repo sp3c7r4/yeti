@@ -37,7 +37,7 @@ Yeti stands in the middle, so your apps only need to know Yeti:
 
 ```
              ┌────────┐      Ollama, on your machine
-your apps ──>│  Yeti  │──>   OpenAI, in the cloud
+your apps ──>│  Yeti  │──>   OpenAI and Claude, in the cloud
              └────────┘      any OpenAI-compatible server
 ```
 
@@ -122,16 +122,34 @@ Add `"stream": true` to get the reply as it is written.
 | --- | --- |
 | Ollama | `yeti --model ollama/llama3.1` |
 | OpenAI | `yeti --model openai/gpt-4o-mini` (set `OPENAI_API_KEY` first) |
+| Anthropic | `yeti --model anthropic/claude-opus-5-6` (set `ANTHROPIC_API_KEY` first) |
 | vLLM, `llama-server` or any OpenAI-compatible server | `yeti --model my-model --url http://127.0.0.1:8081` |
 | Local and cloud together | `yeti --model ollama/llama3.1 --model openai/gpt-4o-mini` |
 
-Anthropic is on the list.
+<details>
+<summary><b>Good to know about Claude models</b></summary>
+
+Yeti uses Anthropic's own OpenAI-compatible address. Chat, streaming, tools and images work there, with some limits:
+
+- Newer Claude models refuse a `temperature` below 1 and most `top_p` values. Leave both out.
+- For JSON, only `response_format` with `json_schema` and `strict: true` is accepted.
+- Some models refuse a forced tool call, such as `tool_choice: "required"`.
+- System messages are all moved to the start of the conversation.
+- `reasoning_effort`, `seed` and strict tool formats are ignored, and there is no prompt caching.
+- Claude may think before it writes. You do not see that, so the first words can take longer.
+- Use a key made for one workspace. A key for a whole organization needs an extra header that Yeti does not send.
+
+When Claude refuses a setting, your app gets Anthropic's own error message. This also counts when Claude is a `fallback`.
+Anthropic describes this address as mainly for testing and comparing models. See
+[its full list of limits](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk).
+
+</details>
 
 ## Keep your setup in a file
 
 Once you have a few models, put them in `yeti.yaml` instead of typing them each time:
 
-> The config file and fallback are newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use them.
+> The config file, fallback and `anthropic/` models are newer than v0.1.0. Until v0.2.0 is out, [build Yeti from source](#contributing) to use them.
 
 ```yaml
 server:
@@ -142,7 +160,10 @@ models:
   - name: ollama/llama3.1
 
   - name: fast # your own name for it
-    model: openai/gpt-4o-mini
+    model: openai/gpt-4o-mini # uses OPENAI_API_KEY
+
+  - name: claude
+    model: anthropic/claude-opus-5-6 # uses ANTHROPIC_API_KEY
 
   - name: lab # any OpenAI-compatible server
     model: my-model
@@ -222,7 +243,7 @@ put a reverse proxy in front of it on a network you do not trust.
 
 | Option | What it does |
 | --- | --- |
-| `--model <name>` | `ollama/<model>`, `openai/<model>`, or any name with `--url`. Repeat for more models. |
+| `--model <name>` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, or any name with `--url`. Repeat for more models. |
 | `--url <url>` | Use another OpenAI-compatible server (one model only) |
 | `--config <file>`, `-c` | Read models and settings from a YAML file. `--host`, `--port` and `--chat` override it. |
 | `--host <host>` | Address to listen on (default `127.0.0.1`) |
@@ -242,7 +263,7 @@ put a reverse proxy in front of it on a network you do not trust.
 | `server.port` | `8080` | Port to listen on |
 | `server.chat` | `false` | Also serve the chat page |
 | `models[].name` | required | The name your apps use, without spaces |
-| `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, or any name with `url` |
+| `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, or any name with `url` |
 | `models[].url` | none | Another OpenAI-compatible server |
 | `models[].fallback` | none | The `name` of the model that answers when this one cannot |
 | `models[].key` | none | The key for that server, as `${NAME}` in capitals |
@@ -257,6 +278,7 @@ Keys are read from environment variables, so they do not show up in the process 
 | Variable | What it is for |
 | --- | --- |
 | `OPENAI_API_KEY` | Your OpenAI key, for `openai/` models |
+| `ANTHROPIC_API_KEY` | Your Anthropic key, for `anthropic/` models |
 | `YETI_KEY` | A key you choose. When set, apps must send it as a Bearer token. |
 | `YETI_UPSTREAM_KEY` | The key for the `--url` server, if it needs one. Not used with a config file. |
 
@@ -283,14 +305,14 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [x] **Chat page:** test models in the browser
 - [x] **Easy install:** ready-made programs for x64 and ARM
 - [x] **Config file:** keep your models and settings in one YAML file
-- [ ] **More providers:** Anthropic support
+- [x] **More providers:** Claude models from Anthropic
 - [ ] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [x] **Fallback:** another model answers when one is down
 - [ ] **Production features:** usage limits, metrics and a full web UI
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
-Yeti is young, and the order may change. It is tested with real Ollama models, but not yet against the real OpenAI
-service.
+Yeti is young, and the order may change. It is tested with real Ollama models, but not yet with real answers from
+OpenAI or Anthropic.
 
 ## Contributing
 

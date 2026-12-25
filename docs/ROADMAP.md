@@ -2,16 +2,17 @@
 
 ## In Progress
 
-None. The next release, v0.2.0, collects `config-file`, `fallback`, `request-log` and Anthropic support, which comes next.
+None. The next release, v0.2.0, collects `config-file`, `fallback`, `request-log` and `anthropic`.
 
 ## Backlog
 
 - Proxy support for remote providers.
-- Check the gateway against the real OpenAI API.
-- Anthropic provider.
+- Check the gateway with real answers from OpenAI and Anthropic.
+- Translate to Anthropic's own format, for prompt caching and strict tools, when someone needs it.
 - Yeti runs models itself through llama.cpp.
 - Limits, metrics and the rest of the web UI (the chat page exists).
 - Choose a linter.
+- Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.
 - Test Bun's `--smol` for lower memory use under load.
 - Mark a provider that breaks midway in the log, apart from a client that leaves.
 - Optional time limit until the first part of an answer, so a frozen model also moves to its fallback.
@@ -32,3 +33,4 @@ None. The next release, v0.2.0, collects `config-file`, `fallback`, `request-log
 | 2026-12-25 | `config-file`: start Yeti from a YAML file with `--config` | tests on Bun, Node and the program, 2 review rounds, real Ollama model |
 | 2026-12-25 | `request-log`: colored waiting time and path for each request | tests, real Ollama model in a terminal |
 | 2026-12-25 | `fallback`: another model answers when one fails | tests on Bun, Node and the program, review, real Ollama model |
+| 2026-12-25 | `anthropic`: Claude models as `anthropic/<model>` | tests on Bun, Node and the program, review, real Anthropic address with a fake key |

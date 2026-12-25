@@ -20,11 +20,13 @@ Usage:
 Examples:
   yeti --model ollama/llama3.1
   yeti --model ollama/llama3.1 --model openai/gpt-4o-mini
+  yeti --model anthropic/claude-opus-5-6
   yeti --model my-model --url http://127.0.0.1:8081
   yeti --config yeti.yaml
 
 Options:
-  --model <name>  ollama/<model>, openai/<model>, or any name with --url. Repeat for more models.
+  --model <name>  ollama/<model>, openai/<model>, anthropic/<model>, or any name with --url.
+                  Repeat for more models.
   --url <url>     Use another OpenAI-compatible server (one model only)
   -c, --config <file>
                   Read models and settings from a YAML file. --host, --port and --chat override it.
@@ -36,6 +38,7 @@ Options:
 
 Environment:
   OPENAI_API_KEY     Key for openai/ models
+  ANTHROPIC_API_KEY  Key for anthropic/ models
   YETI_KEY           Key your apps must send to use Yeti
   YETI_UPSTREAM_KEY  Key for the --url server, if it needs one`;
 
@@ -74,24 +77,33 @@ export function parseBaseUrl(value: string): string | undefined {
   return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1`;
 }
 
-const OLLAMA = "http://127.0.0.1:11434/v1";
-const OPENAI = "https://api.openai.com/v1";
+const PROVIDERS: { name: string; baseUrl: string; keyName?: string }[] = [
+  { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1" },
+  { name: "openai", baseUrl: "https://api.openai.com/v1", keyName: "OPENAI_API_KEY" },
+  /* @info - Anthropic's OpenAI-compatible address, so requests need no translation. It has no prompt caching. */
+  { name: "anthropic", baseUrl: "https://api.anthropic.com/v1", keyName: "ANTHROPIC_API_KEY" },
+];
+
+/** For error messages: `ollama/<model>, openai/<model>, ...` */
+export const providerNames = () => PROVIDERS.map(({ name }) => `${name}/<model>`).join(", ");
 
 /** What a model name stands for, or undefined when the name already says it. */
 export function behind(name: string, { baseUrl, model }: Target): string | undefined {
-  const provider = baseUrl === OLLAMA ? "ollama" : baseUrl === OPENAI ? "openai" : undefined;
+  const provider = PROVIDERS.find((provider) => provider.baseUrl === baseUrl)?.name;
   if (provider) return name === `${provider}/${model}` ? undefined : `${provider}/${model}`;
   const { host } = new URL(baseUrl);
   return name === model ? host : `${model} at ${host}`;
 }
 
-/** Undefined when the name has no known provider. */
-export function providerTarget(name: string, env: Env): Target | "no key" | undefined {
-  const [, provider, model] = name.match(/^(ollama|openai)\/(.+)$/) ?? [];
+/** Undefined when the name has no known provider, and the name of the variable when its key is not set. */
+export function providerTarget(name: string, env: Env): Target | string | undefined {
+  const [, prefix, model] = name.match(/^([^/]+)\/(.+)$/) ?? [];
+  const provider = PROVIDERS.find((provider) => provider.name === prefix);
   if (!provider || !model) return;
-  if (provider === "ollama") return { baseUrl: OLLAMA, model };
-  const apiKey = readKey(env, "OPENAI_API_KEY");
-  return apiKey ? { baseUrl: OPENAI, model, apiKey } : "no key";
+  const { baseUrl, keyName } = provider;
+  if (!keyName) return { baseUrl, model };
+  const apiKey = readKey(env, keyName);
+  return apiKey ? { baseUrl, model, apiKey } : keyName;
 }
 
 function flagTarget(name: string, url: string | undefined, env: Env): Target {
@@ -101,8 +113,8 @@ function flagTarget(name: string, url: string | undefined, env: Env): Target {
     return { baseUrl, model: name, apiKey: readKey(env, "YETI_UPSTREAM_KEY") };
   }
   const target = providerTarget(name, env);
-  if (!target) throw new Error(`Unknown model '${name}'. Use ollama/<model>, openai/<model>, or add --url.`);
-  if (target === "no key") throw new Error(`Set OPENAI_API_KEY to use '${name}'`);
+  if (!target) throw new Error(`Unknown model '${name}'. Use ${providerNames()}, or add --url.`);
+  if (typeof target === "string") throw new Error(`Set ${target} to use '${name}'`);
   return target;
 }
 

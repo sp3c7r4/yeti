@@ -50,6 +50,7 @@ test("prints help and version", async () => {
     expect(await run.exit).toBe(0);
     expect(run.out.stdout).toContain("yeti --model ollama/llama3.1");
     expect(run.out.stdout).toContain("yeti --config <file> [options]");
+    expect(run.out.stdout).toContain("ANTHROPIC_API_KEY");
   }
   const version = yeti(["--version"]);
   expect(await version.exit).toBe(0);

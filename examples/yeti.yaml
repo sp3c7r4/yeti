@@ -13,6 +13,10 @@ models:
   # - name: fast
   #   model: openai/gpt-4o-mini
 
+  # A Claude model. Needs ANTHROPIC_API_KEY to be set.
+  # - name: claude
+  #   model: anthropic/claude-opus-5-6
+
   # Any OpenAI-compatible server. The key is read from the environment variable LAB_KEY.
   # - name: lab
   #   model: my-model

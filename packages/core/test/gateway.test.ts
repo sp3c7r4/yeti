@@ -368,7 +368,7 @@ async function pair(first: string, second: string) {
   return { ...running, ask };
 }
 
-test.each([429, 500, 502, 503, 504])("moves to the fallback on %i, with its own model name and key", async (status) => {
+test.each([429, 500, 502, 503, 504, 529])("moves to the fallback on %i, with its own model name and key", async (status) => {
   const first = await fakeProvider(answer(status));
   const second = await fakeProvider(answer(200, '{"from":"cloud"}'));
   const { ask, logs } = await pair(first.baseUrl, second.baseUrl);
