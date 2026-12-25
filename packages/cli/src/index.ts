@@ -1,6 +1,6 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
-import { isLoopback, startGateway, type Gateway, type RequestLog } from "@yeti/core";
+import { isLoopback, startGateway, type RequestLog } from "@yeti/core";
 import { parseCli, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
@@ -23,22 +23,27 @@ async function main() {
   const log = (request: RequestLog) => void process.stderr.write(`${logLine(request, color && process.stderr.isTTY)}\n`);
   const warn = (message: string) => void process.stderr.write(`yeti: ${message}\n`);
 
-  let gateway: Gateway | undefined;
-  let stopping = false;
+  const stopping = new AbortController();
   const stop = async () => {
-    if (stopping) return;
-    stopping = true;
+    if (stopping.signal.aborted) return;
+    stopping.abort();
+    const gateway = await starting.catch(() => undefined);
     await gateway?.stop();
     process.exit(0);
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
 
-  gateway = await startGateway({ ...options, log, warn }).catch((error: NodeJS.ErrnoException) => {
+  const starting = startGateway({ ...options, log, warn, signal: stopping.signal });
+  const gateway = await starting.catch((error: NodeJS.ErrnoException) => {
+    /* @info - stop() ends the program */
+    if (stopping.signal.aborted) return new Promise<never>(() => {});
     if (!error.code) throw error;
     if (error.code === "EADDRINUSE") throw new Error(`Port ${options.port} is already in use. Choose another with --port.`);
     throw new Error(`Cannot listen on ${host}:${options.port} (${error.code}). Change --host or --port.`);
   });
+
+  if (stopping.signal.aborted) return;
 
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;

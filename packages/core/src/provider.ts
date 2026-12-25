@@ -3,7 +3,7 @@ import { connect } from "node:net";
 const CONNECT_MS = 3000;
 
 export interface Target {
-  /** Ends in /v1. */
+  /** Ends in /v1. Empty while a local model server is down. */
   baseUrl: string;
   /** The provider's own name for the model. */
   model: string;

@@ -203,7 +203,8 @@ test.each([
   [lab("url: http://pi\n    key: ${LAB_KEY}"), "models[0].key needs LAB_KEY to be set"],
   [file("nope.gguf"), "models[0].file cannot be read (ENOENT). Check the path."],
   [file("models"), "models[0].file must be a file"],
-  [file("a#b.gguf"), "models[0].file cannot contain ; or # or line breaks. Rename the file."],
+  [file("a#b.gguf"), "models[0].file cannot contain ; or # or line breaks, or end in a space. Rename the file."],
+  [file('"models/qwen.gguf "'), "models[0].file cannot contain ; or # or line breaks, or end in a space. Rename the file."],
   ...["4", '""', '"a\\nhunter2"', "a b.gguf\n      key:hunter2", "key:hunter2"].map((value) => [file(value), FILE]),
   ...["model: x", "url: http://pi", "key: ${LAB_KEY}"].map((line) => [
     file(`models/qwen.gguf\n    ${line}`),

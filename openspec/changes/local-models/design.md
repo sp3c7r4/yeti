@@ -16,6 +16,8 @@ Tried on 2026-12-25 with the official llama.cpp build b13710 (CPU) and Qwen 2.5 
 - **D5:** it starts through `setpriv --pdeathsig TERM`, a standard Linux tool, so Linux stops it when Yeti dies in any way.
   Measured with `kill -9`: nothing was left, on Bun and on Node. Without it, the child stayed. No PID files, so Yeti can
   never stop a program it did not start.
+  Known gap: killed in the few milliseconds before `setpriv` has done its work, Yeti leaves the router running. Measured
+  after `kill -9`: 5 of 108. A check of the parent closes it, but needs a shell, which the rules do not allow.
 - **D6:** the model list goes to the router as a file in a private temporary folder, removed on stop. After `kill -9` that
   small folder stays. It holds paths, no keys.
 - **D7:** models get internal names such as `0-qwen`, because the router changes some names (`b:x` became `b:X`). Apps use
@@ -54,7 +56,10 @@ models:
 | --- | --- |
 | Not installed | `Running a model file needs llama-server from llama.cpp. Install it, or set 'llama' in the config file.` |
 | Missing file | `yeti.yaml: models[0].file cannot be read (ENOENT). Check the path.` |
-| `;`, `#` or a line break in the path | `yeti.yaml: models[0].file cannot contain ; or # or line breaks. Rename the file.` |
+| `;`, `#` or a line break in the path | `yeti.yaml: models[0].file cannot contain ; or # or line breaks, or end in a space. Rename the file.` |
+| A folder as `file` | `yeti.yaml: models[0].file must be a file` |
+| Two flags with one file name | `More than one model file would be named 'qwen'. Name them yourself in a config file.` |
+| No temporary folder | `Cannot make a folder in /nope (ENOENT). Check TMPDIR.` |
 | Two kinds at once | `yeti.yaml: models[0].file cannot be combined with model, url or key` |
 | `context` without `file` | `yeti.yaml: models[0].context needs a file` |
 | Bad `context` | `yeti.yaml: models[0].context must be a whole number of at least 256` |
@@ -76,7 +81,8 @@ llama.cpp cuts a path at `;` and `#`. Measured: spaces, quotes, brackets, `=` an
   then open Yeti's own address. Without a model file, nothing is started. If another program took
   the port first, try another one, up to 3 times.
 - **Stop:** signal handlers are set before the router starts. On SIGINT or SIGTERM, Yeti sends SIGTERM and stops its
-  own address, and uses SIGKILL after 5 seconds. Measured: 0.1 s while answering.
+  own address, and uses SIGKILL after 5 seconds. Both go
+  to the whole process group, for a script that starts `llama-server`. This also works during a start. Measured: 0.1 s while answering.
 - **A model crashes:** the router stays. The next request loads the model again.
 - **The router crashes:** one line in the log, then a new start after 1, 2, 4 and at most 30 seconds. Local models give 502 or
   use their fallback meanwhile. Cloud models keep working.
@@ -103,4 +109,10 @@ Start and stop in core, then `[DONE]` check, flag, config file, startup screen, 
 
 Review: fresh context, three lanes, because this starts processes and changes the config format.
 
-Not covered: a graphics card run, a Raspberry Pi, and builds older than b13710.
+Not covered: a model too large for the graphics card, a Raspberry Pi, and builds older than b13710.
+
+## After the review
+
+- While the router is down, its address is empty, so no prompt goes to a program that is not checked.
+- When clients leave during a swap, llama.cpp answers the next request with 400 `model name=... is not running`. Yeti asks once
+  more, and then counts it as 503, so the fallback answers.

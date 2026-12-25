@@ -114,7 +114,7 @@ export function providerTarget(name: string, env: Env): Target | string | undefi
 /** The full path of a model file. */
 export function modelFile(path: string): string {
   const file = resolve(path);
-  if (/[;#\p{Cc}]/u.test(file)) throw new Error("cannot contain ; or # or line breaks. Rename the file.");
+  if (/[;#\p{Cc}]|\s$/u.test(file)) throw new Error("cannot contain ; or # or line breaks, or end in a space. Rename the file.");
   try {
     accessSync(file, constants.R_OK);
     if (statSync(file).isFile()) return file;
@@ -148,7 +148,7 @@ function flagTarget(name: string, url: string | undefined, env: Env): [string, T
     return [name, { baseUrl, model: name, apiKey: readKey(env, "YETI_UPSTREAM_KEY") }];
   }
   const target = providerTarget(name, env);
-  if (!target && name.endsWith(".gguf")) {
+  if (!target && /[^/]\.gguf$/.test(name)) {
     try {
       return [basename(name, ".gguf"), { file: modelFile(name) }];
     } catch (error) {
@@ -196,6 +196,9 @@ export function parseCli(argv: string[], env: Env): "help" | "version" | Gateway
   const models = new Map<string, Target | LocalModel>();
   for (const flag of names) {
     const [name, target] = flagTarget(flag, flags.url, env);
+    if (models.has(name) && "file" in target) {
+      throw new Error(`More than one model file would be named '${name}'. Name them yourself in a config file.`);
+    }
     if (models.has(name)) throw new Error(`--model '${name}' is given more than once`);
     models.set(name, target);
   }

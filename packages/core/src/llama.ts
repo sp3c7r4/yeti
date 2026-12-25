@@ -34,7 +34,12 @@ async function freePort(wanted = 0): Promise<number> {
  * Runs llama.cpp's `llama-server` in router mode. It loads each model at its first request, in a process of its own, and
  * keeps one in memory. Resolves when it accepts requests. Started again when it stops by itself.
  */
-export async function startLlama(program: string, models: ReadonlyMap<string, LocalModel>, warn: (message: string) => void) {
+export async function startLlama(
+  program: string,
+  models: ReadonlyMap<string, LocalModel>,
+  warn: (message: string) => void,
+  signal?: AbortSignal,
+) {
   const apiKey = randomBytes(32).toString("base64url");
   const targets = new Map<string, Target>();
   let preset = "version = 1\n";
@@ -47,7 +52,12 @@ export async function startLlama(program: string, models: ReadonlyMap<string, Lo
 
   const first = [...targets.values()][0]!.model;
 
-  const folder = mkdtempSync(join(tmpdir(), "yeti-llama-"));
+  let folder: string;
+  try {
+    folder = mkdtempSync(join(tmpdir(), "yeti-llama-"));
+  } catch (error) {
+    throw new Error(`Cannot make a folder in ${tmpdir()} (${(error as NodeJS.ErrnoException).code}). Check TMPDIR.`);
+  }
   const cleanUp = () => rmSync(folder, { recursive: true, force: true });
   process.once("exit", cleanUp);
   writeFileSync(join(folder, "models.ini"), preset);
@@ -66,8 +76,8 @@ export async function startLlama(program: string, models: ReadonlyMap<string, Lo
 
   async function launch() {
     port = await freePort();
+    if (stopping) throw new Error("stopped");
     const baseUrl = `http://127.0.0.1:${port}/v1`;
-    for (const target of targets.values()) target.baseUrl = baseUrl;
     /* @info - setpriv makes Linux stop the child when Yeti dies in any way. detached keeps Ctrl+C for Yeti alone. */
     const child = spawn("setpriv", ["--pdeathsig", "TERM", program, ...args, "--port", `${port}`], {
       env: { ...env, LLAMA_API_KEY: apiKey, LLAMA_CACHE: folder },
@@ -78,29 +88,42 @@ export async function startLlama(program: string, models: ReadonlyMap<string, Lo
     let running = true;
     let ready = false;
     let output = "";
+    /* @info - the whole group, because the program can be a script that starts llama-server */
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, signal);
+      } catch {
+        /* @info - already gone */
+      }
+    };
     const exited = new Promise<void>((resolve) => {
-      const end = () => {
-        running = false;
-        resolve();
-      };
       child.once("error", (error) => {
         output = error.message;
-        end();
+        running = false;
+        resolve();
       });
-      child.once("close", end);
+      child.once("exit", () => {
+        running = false;
+        /* @info - another program could take the port now, and must not get prompts */
+        for (const target of targets.values()) target.baseUrl = "";
+        kill("SIGKILL");
+        /* @info - close comes after the last output, but never when a program outside the group holds it open */
+        setTimeout(resolve, 1000).unref();
+      });
+      child.once("close", () => resolve());
     });
     /* @info - kept only until it is ready, because later output could hold parts of a conversation */
     const read = (chunk: Buffer) => void (output = ready ? "" : (output + chunk).slice(-2000));
     child.stdout.on("data", read);
     child.stderr.on("data", read);
     stopChild = async () => {
-      child.kill("SIGTERM");
-      const timer = setTimeout(() => child.kill("SIGKILL"), STOP_MS);
+      if (running) kill("SIGTERM");
+      const timer = setTimeout(kill, STOP_MS, "SIGKILL");
       await exited;
       clearTimeout(timer);
     };
 
-    while (running && !ready && Date.now() - startedAt < START_MS) {
+    while (running && !ready && !stopping && Date.now() - startedAt < START_MS) {
       /* @info - it must know the key and the models, so that another program that took the port first does not count */
       ready = await fetch(`${baseUrl}/models`, {
         headers: { authorization: `Bearer ${apiKey}` },
@@ -109,11 +132,13 @@ export async function startLlama(program: string, models: ReadonlyMap<string, Lo
       } as RequestInit).then(async (res) => res.ok && (await res.text()).includes(`"${first}"`), () => false);
       if (!ready) await sleep(25);
     }
-    if (!running || !ready) {
+    if (!running || !ready || stopping) {
+      const reason = running ? "no answer within 10 seconds" : "it stopped at once";
       await stopChild();
       const line = output.trim().split("\n").at(-1)!.replace(/^[\d.]+ [A-Z] /, "").replace(/\p{Cc}/gu, " ").slice(0, 300);
-      throw new Error(`llama-server did not start: ${line || "no answer within 10 seconds"}`);
+      throw new Error(`llama-server did not start: ${line || reason}`);
     }
+    for (const target of targets.values()) target.baseUrl = baseUrl;
     void exited.then(() => {
       if (Date.now() - startedAt > 60_000) failures = 0;
       again("llama-server stopped");
@@ -135,13 +160,14 @@ export async function startLlama(program: string, models: ReadonlyMap<string, Lo
     process.off("exit", cleanUp);
   }
 
+  signal?.addEventListener("abort", stop);
   for (let attempt = 1; ; attempt++) {
     try {
       await launch();
       break;
     } catch (error) {
       const taken = await freePort(port).then(() => false, () => true);
-      if (taken && attempt < 3) continue;
+      if (taken && attempt < 3 && !stopping) continue;
       await stop();
       throw error;
     }

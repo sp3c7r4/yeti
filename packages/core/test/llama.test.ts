@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { Server, type AddressInfo } from "node:net";
@@ -22,6 +22,18 @@ const alive = (pid: number) => {
     return false;
   }
 };
+
+function tempFolder() {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  return folder;
+}
+
+function script(folder: string, lines: string) {
+  const file = join(folder, "run.sh");
+  writeFileSync(file, `#!/bin/sh\n${lines}\n`, { mode: 0o755 });
+  return file;
+}
 
 async function start(models: [string, any][], options: Partial<GatewayOptions> = {}) {
   const logs: RequestLog[] = [];
@@ -119,8 +131,7 @@ test("stops the program again when Yeti's own port is in use", async () => {
   const taken = createServer().listen(0, "127.0.0.1");
   await once(taken, "listening");
   cleanups.push(() => taken.close());
-  const folder = mkdtempSync(join(tmpdir(), "yeti-"));
-  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const folder = tempFolder();
   const { port } = taken.address() as AddressInfo;
   await expect(start([["a", { file: `${folder}/leave-pid.gguf` }]], { port })).rejects.toMatchObject({ code: "EADDRINUSE" });
   expect(alive(Number(readFileSync(join(folder, "leave-pid"), "utf8")))).toBe(false);
@@ -145,7 +156,11 @@ test("starts the program again after a crash, while other models keep answering"
   expect(await (await chat({ model: "cloud" })).json()).toEqual({ from: "cloud" });
   expect(logs.map(({ model }) => model)).toEqual(["a", "a 500 > cloud", "a unreachable > cloud", "alone", "cloud"]);
   expect(warnings).toEqual(["llama-server stopped. Starting it again in 1 s."]);
-  await vi.waitFor(async () => expect((await inspect("alone")).pid).not.toBe(pid), { timeout: 5000, interval: 100 });
+  const next = await vi.waitFor(async () => {
+    const { pid } = await inspect("alone");
+    return pid ?? Promise.reject(new Error("still down"));
+  }, { timeout: 5000, interval: 100 });
+  expect(next).not.toBe(pid);
 }, 10_000);
 
 test("a local stream without its end breaks the connection, and a whole one does not", async () => {
@@ -162,4 +177,85 @@ test("a stream from another provider may end without [DONE]", async () => {
   const baseUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1`;
   const { chat } = await start([["b", { baseUrl, model: "b" }]], { llama: undefined });
   expect(await (await chat({ model: "b", stream: true })).text()).toBe("data: x\n\n");
+});
+
+test("sends no prompt to a program that is not ready yet", async () => {
+  const folder = tempFolder();
+  const { chat, inspect } = await start([["a", { file: `${folder}/late.gguf` }]]);
+  await chat({ model: "a", say: "die" });
+  await vi.waitFor(async () => expect((await inspect("a")).pid).toEqual(expect.any(Number)), { timeout: 5000, interval: 30 });
+  expect(readFileSync(join(folder, "late"), "utf8")).toBe("");
+}, 10_000);
+
+test("does not start the program again when Yeti stops while waiting", async () => {
+  const folder = tempFolder();
+  const running = await start([["a", { file: "/a.gguf" }]], { llama: script(folder, `echo x >> ${folder}/starts\nexec "${llama}" "$@"`) });
+  await running.chat({ model: "a", say: "die" });
+  await vi.waitFor(() => expect(running.warnings).toHaveLength(1));
+  await running.stop();
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(readFileSync(join(folder, "starts"), "utf8")).toBe("x\n");
+});
+
+test("stops llama-server when a script starts it, also when it ignores SIGTERM", async () => {
+  const folder = tempFolder();
+  for (const [file, output] of [["a", ""], ["stubborn", `> ${folder}/log 2>&1`]]) {
+    const running = await start([["a", { file: `/${file}.gguf` }]], { llama: script(folder, `"${llama}" "$@" ${output}\nexit $?`) });
+    const { pid } = await running.inspect("a");
+    await running.stop();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+  }
+});
+
+test("another program that takes the port after a crash gets no prompt", async () => {
+  const cloud = createServer((_, res) => res.end('{"from":"cloud"}')).listen(0, "127.0.0.1");
+  await once(cloud, "listening");
+  cleanups.push(() => cloud.close());
+  const baseUrl = `http://127.0.0.1:${(cloud.address() as AddressInfo).port}/v1`;
+  /* The helper keeps the output open after llama-server is gone. */
+  const program = script(tempFolder(), `sleep 47 &\n"${llama}" "$@"\nexit $?`);
+  const models: [string, any][] = [["a", { file: "/a.gguf", fallback: "cloud" }], ["b", { file: "/b.gguf" }], ["cloud", { baseUrl, model: "c" }]];
+  const { chat, inspect, warnings } = await start(models, { llama: program });
+  const { args } = await inspect("a");
+  await chat({ model: "b", say: "die" });
+  let seen = 0;
+  const other = createServer((_, res) => (seen++, res.end("{}")));
+  cleanups.push(() => other.close());
+  await vi.waitFor(async () => {
+    other.listen(Number(args.at(-1)), "127.0.0.1");
+    await once(other, "listening");
+  });
+  expect(await (await chat({ model: "a" })).json()).toEqual({ from: "cloud" });
+  expect((await chat({ model: "b" })).status).toBe(502);
+  expect(seen).toBe(0);
+  await vi.waitFor(() => expect(warnings).toHaveLength(1), 3000);
+});
+
+test("passes on another provider's error without asking again", async () => {
+  let asked = 0;
+  const text = '{"error":{"message":"model name=x is not running"}}';
+  const other = createServer((_, res) => (asked++, res.writeHead(400).end(text))).listen(0, "127.0.0.1");
+  await once(other, "listening");
+  cleanups.push(() => other.close());
+  const baseUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1`;
+  const { chat } = await start([["b", { baseUrl, model: "b" }]], { llama: undefined });
+  const res = await chat({ model: "b" });
+  expect([res.status, await res.text(), asked]).toEqual([400, text, 1]);
+});
+
+test("asks again when the model was swapped out just before, and then uses the fallback", async () => {
+  const { chat, inspect } = await start([["a", { file: "/a.gguf", fallback: "b" }], ["b", { file: "/b.gguf" }]]);
+  expect(await (await chat({ model: "a", say: "swapped once" })).json()).toMatchObject({ model: "0-a" });
+  const both = await chat({ model: "a", say: "swapped" });
+  expect([both.status, both.headers.get("x-yeti-model")]).toEqual([503, "b"]);
+  const bad = await chat({ model: "a", say: "bad" });
+  expect([bad.status, bad.headers.get("content-type"), await bad.text()]).toEqual([400, "application/json", '{"error":"bad"}']);
+  expect((await inspect("a")).model).toBe("0-a");
+});
+
+test("says when the program stops without a word, or the temporary folder is missing", async () => {
+  await expect(start([["a", { file: "/a.gguf" }]], { llama: "/bin/true" })).rejects.toThrow("llama-server did not start: it stopped at once");
+  vi.stubEnv("TMPDIR", "/nope");
+  const error = await start([["a", { file: "/a.gguf" }]]).catch((error) => error);
+  expect([error.message, error.code]).toEqual(["Cannot make a folder in /nope (ENOENT). Check TMPDIR.", undefined]);
 });

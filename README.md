@@ -208,10 +208,14 @@ models:
 - **How it behaves:** the model loads at the first request, so that one takes longer. One model is in memory at a time, and
   asking for another one swaps them.
 - **When something fails:** a crashed model loads again at the next request. Cloud models keep working.
-- **When Yeti stops:** the model stops too, even after `kill -9`.
+- **When Yeti stops:** the model stops too, even after `kill -9`. Only a `kill -9` in the first few milliseconds of a start
+  can leave it running.
+- **If you start `llama-server` through your own script:** let the script end with `exec llama-server "$@"`, so that it also
+  stops after `kill -9`.
 - **What stays private:** the model program accepts requests only from Yeti, and never gets your other keys.
 
-It is tested on x64 without a graphics card. With one, llama.cpp decides how much of the model goes there.
+It is tested on x64, with and without an NVIDIA graphics card (GTX 1050). llama.cpp decides how much of the model goes to
+the card. With an older card, the very first answer can take minutes, because NVIDIA prepares its code for the card once.
 
 ## Chat page
 

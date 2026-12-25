@@ -231,7 +231,7 @@ function withLlama(...names: string[]) {
   symlinkSync(fileURLToPath(new URL("../../core/test/fake-llama.mjs", import.meta.url)), join(folder, "llama-server"));
   for (const name of names) writeFileSync(join(folder, `${name}.gguf`), "");
   const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, OPENAI_API_KEY: "fake-openai" };
-  const run = yeti(names.flatMap((name) => ["--model", `${name}.gguf`]), env, folder);
+  const run = yeti(["--port", "0", ...names.flatMap((name) => ["--model", `${name}.gguf`])], env, folder);
   const pid = () => vi.waitFor(() => Number(readFileSync(join(folder, "leave-pid"), "utf8")) || Promise.reject(new Error("no pid")), 4000);
   const gone = (pid: number) => vi.waitFor(() => expect(existsSync(`/proc/${pid}`)).toBe(false), 4000);
   const leftovers = () => readdirSync(folder).filter((name) => name.startsWith("yeti-llama-"));
@@ -265,6 +265,16 @@ test.each(["SIGINT", "SIGTERM", "SIGKILL"] as const)("leaves no process on %s wh
   await run.gone(pid);
   if (signal !== "SIGKILL") expect(run.leftovers()).toEqual([]);
 });
+
+test("Ctrl+C during the start also stops a model server that ignores SIGTERM", async () => {
+  const run = withLlama("leave-pid", "slow", "stubborn");
+  const pid = await run.pid();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  run.child.kill("SIGINT");
+  expect(await run.exit).toBe(0);
+  await run.gone(pid);
+  expect([run.out, run.leftovers()]).toEqual([{ stdout: "", stderr: "" }, []]);
+}, 12_000);
 
 test("prints one line and exits 1 when the model server cannot start", async () => {
   const run = withLlama("crash");

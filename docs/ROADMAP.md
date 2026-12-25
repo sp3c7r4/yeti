@@ -9,7 +9,10 @@ None. v0.2.0 holds `config-file`, `fallback`, `request-log` and `anthropic`.
 - Proxy support for remote providers.
 - Check the gateway with real answers from OpenAI and Anthropic.
 - Translate to Anthropic's own format, for prompt caching and strict tools, when someone needs it.
-- Local models: unload after idle time, several in memory, extra llama.cpp options, a graphics card test, downloads.
+- Local models: unload after idle time, several in memory, extra llama.cpp options, downloads.
+- Local models: `kill -9` or a closed terminal in the first milliseconds of a start can leave `llama-server` running. Closing
+  this gap needs a small fixed shell script, which `AGENTS.md` does not allow now.
+- Local models: a crash can give a plain text error that is labelled as JSON.
 - Limits, metrics and the rest of the web UI (the chat page exists).
 - Choose a linter.
 - Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.

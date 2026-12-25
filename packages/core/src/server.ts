@@ -38,6 +38,8 @@ export interface GatewayOptions {
   log?: (request: RequestLog) => void;
   /** For problems outside a request, such as a local model server that stopped. */
   warn?: (message: string) => void;
+  /** Gives up a start that is still going on, such as at Ctrl+C. */
+  signal?: AbortSignal;
 }
 
 export interface Gateway {
@@ -92,6 +94,18 @@ function relay(source: ReadableStream<Uint8Array>, onData: () => void, onBreak: 
     },
     { highWaterMark: 0 },
   );
+}
+
+/** Undefined when the provider cannot be reached. */
+async function ask(target: Target, body: string, signal: AbortSignal): Promise<Response | undefined> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await sendChat(target, body, signal).catch(() => undefined);
+    if (!target.local || res?.status !== 400) return res;
+    /* @info - llama.cpp blames the request when it swapped the model out just before. Asking again loads it. */
+    const text = await res.text().catch(() => "");
+    const swapped = /"model name=\S+ is not running"/.test(text);
+    if (!swapped || attempt === 2) return new Response(text, { status: swapped ? 503 : 400, headers: res.headers });
+  }
 }
 
 function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<string, Target>) {
@@ -183,8 +197,8 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       let upstream: Response | undefined;
       for (let failed = ""; ; ) {
         const fallback = models.get(target.fallback ?? "");
-        if (!fallback || (await reachable(target, signal))) {
-          upstream = await sendChat(target, JSON.stringify({ ...body, model: target.model }), signal).catch(() => undefined);
+        if (target.baseUrl && (!fallback || (await reachable(target, signal)))) {
+          upstream = await ask(target, JSON.stringify({ ...body, model: target.model }), signal);
         }
         if (failed || fallback) headers.set("x-yeti-model", encodeURI(name.replace(/\p{Cs}/gu, "?")));
         /* @info - other errors, such as a wrong key, go to the app: a fallback would hide the mistake */
@@ -229,7 +243,8 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
     if ("file" in model) files.set(name, model);
     else models.set(name, model);
   }
-  const llama = files.size > 0 ? await startLlama(options.llama ?? "llama-server", files, options.warn ?? (() => {})) : undefined;
+  const { llama: program = "llama-server", warn = () => {}, signal } = options;
+  const llama = files.size > 0 ? await startLlama(program, files, warn, signal) : undefined;
   /* @info - in the order the user wrote them, which /v1/models and the chat page show */
   const targets = new Map([...options.models.keys()].map((name) => [name, (llama?.targets.get(name) ?? models.get(name))!]));
   const server = createAdaptorServer({ fetch: createApp(options, targets).fetch }) as Server;

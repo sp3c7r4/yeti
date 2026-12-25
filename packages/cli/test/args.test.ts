@@ -161,8 +161,16 @@ test("llama-server is not needed without a model file, or with --url", () => {
 test.each([
   ["nope.gguf", `The model file '${folder}/nope.gguf' cannot be read (ENOENT). Check the path.`],
   ["folder.gguf", `The model file '${folder}/folder.gguf' must be a file`],
-  ["a;b.gguf", `The model file '${folder}/a;b.gguf' cannot contain ; or # or line breaks. Rename the file.`],
+  ["a;b.gguf", `The model file '${folder}/a;b.gguf' cannot contain ; or # or line breaks, or end in a space. Rename the file.`],
+  ["a\nb.gguf", `The model file '${folder}/a?b.gguf' cannot contain ; or # or line breaks, or end in a space. Rename the file.`],
   ["qwen.gguf", NOT_INSTALLED],
 ])("refuses the model file %s", (name, message) => {
   expect(() => parse(`--model ${folder}/${name}`, { PATH: "/nope" })).toThrow(new Error(message));
+});
+
+test("refuses two model files with one name, and a file without a name", () => {
+  expect(() => parse(`--model ${folder}/qwen.gguf --model ${folder}/../${folder.split("/").at(-1)}/qwen.gguf`)).toThrow(
+    new Error("More than one model file would be named 'qwen'. Name them yourself in a config file."),
+  );
+  expect(() => parse("--model .gguf")).toThrow(/^Unknown model '.gguf'/);
 });
