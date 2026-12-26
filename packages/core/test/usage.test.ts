@@ -14,7 +14,7 @@ const SSE = { "content-type": "text/event-stream" };
 const USAGE = { prompt_tokens: 30, completion_tokens: 4, total_tokens: 34 };
 const REPORT = `data: ${JSON.stringify({ choices: [], usage: USAGE })}\n\n`;
 const part = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }], usage: null })}\n\n`;
-const zero = { requests: 0, failed: 0, interrupted: 0, as_fallback: 0, average_first_ms: null, input_tokens: 0, output_tokens: 0, uncounted: 0 };
+const zero = { requests: 0, failed: 0, interrupted: 0, as_fallback: 0, average_first_ms: null, input_tokens: 0, output_tokens: 0, uncounted: 0, problem: null };
 
 async function provider(reply: (res: ServerResponse, body: any) => void) {
   const received: any[] = [];
@@ -50,7 +50,7 @@ test("counts requests and tokens for each model", async () => {
   const { baseUrl } = await provider((res) => res.end(JSON.stringify({ choices: [], usage: USAGE })));
   const { chat, usage, counted, logs } = await start([["a", { baseUrl, model: "x" }], ["b", { baseUrl, model: "y" }]]);
   const before = await usage();
-  expect(before).toEqual({ object: "usage", since: expect.any(String), models: [{ id: "a", ...zero }, { id: "b", ...zero }] });
+  expect(before).toEqual({ object: "usage", since: expect.any(String), last_hour: expect.any(Object), models: [{ id: "a", ...zero }, { id: "b", ...zero }] });
   expect(Math.abs(Date.now() - Date.parse(before.since))).toBeLessThan(5000);
 
   for (let i = 0; i < 2; i++) await (await chat({ model: "a" })).text();
@@ -71,9 +71,10 @@ test("counts failures, and answers given as a fallback", async () => {
     ["refusing", { baseUrl: refusing.baseUrl, model: "r" }],
   ]);
   for (const model of ["fast", "cloud", "down", "refusing"]) await (await chat({ model })).text();
-  await counted("fast", { ...zero, requests: 1, failed: 1 });
+  const problem = (reason: string) => ({ reason, since: expect.any(String) });
+  await counted("fast", { ...zero, requests: 1, failed: 1, problem: problem("503") });
   await counted("cloud", { requests: 2, failed: 0, as_fallback: 1, input_tokens: 60, output_tokens: 8, uncounted: 0 });
-  await counted("down", { ...zero, requests: 1, failed: 1 });
+  await counted("down", { ...zero, requests: 1, failed: 1, problem: problem("unreachable") });
   await counted("refusing", { ...zero, requests: 1, failed: 1 });
 });
 
@@ -252,4 +253,105 @@ test("holds nothing back when there is nothing to hide", () => {
 test("a report that comes with text is counted and stays", () => {
   const both = `data: {"choices": [{"delta": {"content": "hi"}}], "usage": {"prompt_tokens": 30, "completion_tokens": 4}}\n\n`;
   expect(watch(true, [both])).toEqual({ passed: [both, undefined], tokens: [{ input: 30, output: 4 }] });
+});
+
+test("remembers why a model fails until it works again, but not a mistake of the app", async () => {
+  const replies = [401, 401, 400, 200, 422];
+  const { baseUrl } = await provider((res) => res.writeHead(replies.shift()!).end("{}"));
+  const { chat, usage } = await start([["a", { baseUrl, model: "x" }]]);
+  const seen: any[] = [];
+  for (let i = 0; i < 5; i++) {
+    await (await chat({ model: "a" })).text();
+    await vi.waitFor(async () => expect((await usage()).models[0].requests).toBe(i + 1));
+    await vi.waitFor(async () => expect((await usage()).models[0]).toMatchObject({ failed: [1, 2, 3, 3, 4][i] }));
+    seen.push((await usage()).models[0].problem);
+  }
+  expect(seen.map((problem) => problem?.reason)).toEqual(["401", "401", "401", undefined, undefined]);
+  expect(new Set(seen.slice(0, 3).map(({ since }) => since)).size).toBe(1);
+});
+
+test("names a model that takes too long", async () => {
+  const { baseUrl } = await provider(() => {});
+  const { chat, counted } = await start([["a", { baseUrl, model: "x", timeout: 0.1 }]]);
+  await (await chat({ model: "a" })).text();
+  await counted("a", { failed: 1, problem: { reason: "timeout", since: expect.any(String) } });
+});
+
+test("keeps the last hour in steps of 3 minutes, with one entry for each request of an app", async () => {
+  const busy = await provider((res) => res.writeHead(503).end());
+  const good = await provider((res) => res.end(JSON.stringify({ usage: USAGE })));
+  const { chat, usage } = await start([
+    ["fast", { baseUrl: busy.baseUrl, model: "f", fallback: "good" }],
+    ["good", { baseUrl: good.baseUrl, model: "g" }],
+    ["busy", { baseUrl: busy.baseUrl, model: "b" }],
+  ]);
+  const hour = async () => (await usage()).last_hour;
+  for (const model of ["good", "good", "fast", "busy"]) await (await chat({ model })).text();
+  const now = { answered: 2, by_backup: 1, failed: 1, input_tokens: 90, output_tokens: 12 };
+  await vi.waitFor(async () => expect((await hour()).steps.at(-1)).toEqual(now));
+  const none = { answered: 0, by_backup: 0, failed: 0, input_tokens: 0, output_tokens: 0 };
+  const first = Date.parse((await hour()).since);
+  expect([first % 180_000, Math.floor((Date.now() - first) / 180_000)]).toEqual([0, 19]);
+  expect(await hour()).toEqual({ since: expect.any(String), minutes: 3, steps: [...Array(19).fill(none), now] });
+
+  const began = Date.now();
+  const clock = vi.spyOn(Date, "now");
+  clock.mockReturnValue(began + 6 * 60_000);
+  expect((await hour()).steps.at(-3)).toEqual(now);
+  clock.mockReturnValue(began + 57 * 60_000);
+  expect((await hour()).steps[0]).toEqual(now);
+  clock.mockReturnValue(began + 60 * 60_000);
+  expect((await hour()).steps).toEqual(Array(20).fill(none));
+  clock.mockRestore();
+});
+
+test("an answer that the provider breaks off has failed, before and after its first text", async () => {
+  const { baseUrl } = await provider((res, { early }) => {
+    res.writeHead(200, SSE).flushHeaders();
+    if (!early) res.write(part("hi"));
+    setTimeout(() => res.destroy(), 50);
+  });
+  const { chat, usage, counted } = await start([["a", { baseUrl, model: "x" }]]);
+  for (const early of [true, false]) await chat({ model: "a", stream: true, early }).then((res) => res.text()).catch(() => {});
+  await counted("a", { requests: 2, failed: 2, interrupted: 0, uncounted: 2, problem: { reason: "broken", since: expect.any(String) } });
+  expect((await usage()).last_hour.steps.at(-1)).toMatchObject({ answered: 0, failed: 2 });
+});
+
+test("a client that leaves counts in the last hour only when it had some text", async () => {
+  const { baseUrl } = await provider((res, { early }) => {
+    res.writeHead(200, SSE).flushHeaders();
+    if (!early) res.write(part("hi"));
+  });
+  const { chat, usage, counted } = await start([["a", { baseUrl, model: "x" }]]);
+  for (const early of [true, false]) {
+    const leaving = new AbortController();
+    const res = await chat({ model: "a", stream: true, early }, leaving.signal);
+    if (!early) await res.body!.getReader().read();
+    leaving.abort();
+  }
+  await counted("a", { requests: 2, failed: 0, interrupted: 2, problem: null });
+  expect((await usage()).last_hour.steps.at(-1)).toMatchObject({ answered: 1, by_backup: 0, failed: 0 });
+});
+
+test("a long answer that ends after a newer failure does not hide it", async () => {
+  let finish = () => {};
+  const { baseUrl } = await provider((res, { long }) => {
+    if (!long) return res.writeHead(401).end("{}");
+    finish = () => res.end("{}");
+  });
+  const { chat, counted } = await start([["a", { baseUrl, model: "x" }]]);
+  const long = chat({ model: "a", long: true });
+  await vi.waitFor(async () => counted("a", { requests: 1 }));
+  await (await chat({ model: "a" })).text();
+  await counted("a", { failed: 1 });
+  finish();
+  await (await long).text();
+  await counted("a", { requests: 2, average_first_ms: expect.any(Number), problem: { reason: "401", since: expect.any(String) } });
+});
+
+test.each([403, 404, 408, 429, 500, 529])("%i is a problem of the model", async (status) => {
+  const { baseUrl } = await provider((res) => res.writeHead(status).end("{}"));
+  const { chat, counted } = await start([["a", { baseUrl, model: "x" }]]);
+  await (await chat({ model: "a" })).text();
+  await counted("a", { failed: 1, problem: { reason: String(status), since: expect.any(String) } });
 });

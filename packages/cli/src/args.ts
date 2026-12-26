@@ -17,7 +17,7 @@ export interface CliOptions extends GatewayOptions {
 export interface ServerSettings {
   host?: string;
   port?: number;
-  chat?: boolean;
+  ui?: boolean;
 }
 
 export const USAGE = `Yeti is a lightweight edge gateway for LLMs: one OpenAI-compatible address for any model.
@@ -39,10 +39,10 @@ Options:
                   with --url. Repeat for more models. Model files need llama-server from llama.cpp.
   --url <url>     Use another OpenAI-compatible server (one model only)
   -c, --config <file>
-                  Read models and settings from a YAML file. --host, --port and --chat override it.
+                  Read models and settings from a YAML file. --host, --port and --ui override it.
   --host <host>   Address to listen on (default 127.0.0.1). Other machines need YETI_KEY to be set.
   --port <port>   Port to listen on (default 8080)
-  --chat          Also serve a page at /chat to test your models in the browser
+  --ui            Also serve the web UI: your models, their usage and a chat
   --help          Show this help
   --version       Show the version
 
@@ -91,6 +91,7 @@ export function readKey(env: Env, name: string): string | undefined {
 }
 
 function parseFlags(argv: string[]) {
+  if (argv.includes("--chat")) throw new Error("--chat is now --ui. The chat is part of the web UI.");
   try {
     return parseArgs({
       args: argv,
@@ -100,7 +101,7 @@ function parseFlags(argv: string[]) {
         config: { type: "string", short: "c" },
         host: { type: "string" },
         port: { type: "string" },
-        chat: { type: "boolean" },
+        ui: { type: "boolean" },
         help: { type: "boolean" },
         version: { type: "boolean" },
       },
@@ -208,7 +209,7 @@ export function gatewayOptions(models: GatewayOptions["models"], server: ServerS
     throw new Error(`Set YETI_KEY to listen on '${host}', so that only your apps can use Yeti`);
   }
   const local = [...models.values()].some((model) => "file" in model);
-  return { models, host, port: server.port ?? 8080, key, chat: server.chat, llama: local ? (llama ?? findLlama(env)) : undefined };
+  return { models, host, port: server.port ?? 8080, key, ui: server.ui, llama: local ? (llama ?? findLlama(env)) : undefined };
 }
 
 export function parseCli(argv: string[], terminal: Env): "help" | "version" | CliOptions {
@@ -218,7 +219,7 @@ export function parseCli(argv: string[], terminal: Env): "help" | "version" | Cl
 
   const { env, origin } = withEnvFile(flags.config === undefined ? process.cwd() : dirname(flags.config), terminal);
   const names = flags.model ?? [];
-  const server = () => ({ host: flags.host, port: flags.port === undefined ? undefined : parsePort(flags.port), chat: flags.chat });
+  const server = () => ({ host: flags.host, port: flags.port === undefined ? undefined : parsePort(flags.port), ui: flags.ui });
   if (flags.config !== undefined) {
     if (names.length > 0 || flags.url !== undefined) {
       throw new Error("--config cannot be combined with --model or --url. Put the models in the file.");

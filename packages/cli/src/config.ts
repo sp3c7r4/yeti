@@ -67,7 +67,7 @@ const Config = settings("models", {
   server: settings("port", {
     host: text("127.0.0.1").optional(),
     port: z.int(PORT).min(0, PORT).max(65535, PORT).optional(),
-    chat: z.boolean({ error: "must be true or false" }).optional(),
+    ui: z.boolean({ error: "must be true or false" }).optional(),
   }).nullish(),
   /** The `llama-server` program, when it is not on the PATH. */
   llama: path("/opt/llama.cpp/llama-server").optional(),
@@ -95,6 +95,7 @@ function describe({ issues }: z.ZodError): string {
   if (issue.code !== "unrecognized_keys") return `${place} ${issue.message}`;
   /* @info - with a missing space, as in `key:abc`, YAML reads the key as part of the field name */
   const field = issue.keys.find((name) => /^[A-Za-z_]{1,20}$/.test(name));
+  if (place === "server" && field === "chat") return "server.chat is now server.ui";
   return field ? `${place} has an unknown field '${field}'` : `${place} has an unknown field. Check the spelling, and the space after each colon.`;
 }
 
@@ -155,6 +156,6 @@ export function readConfig(file: string, flags: ServerSettings, env: Env): Gatew
   } catch (error) {
     throw new Error(`${file}: ${(error as Error).message}`);
   }
-  const { host = config.server?.host, port = config.server?.port, chat = config.server?.chat } = flags;
-  return gatewayOptions(config.models, { host, port, chat }, env, config.llama);
+  const { host = config.server?.host, port = config.server?.port, ui = config.server?.ui } = flags;
+  return gatewayOptions(config.models, { host, port, ui }, env, config.llama);
 }

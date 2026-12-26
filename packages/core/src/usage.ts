@@ -1,4 +1,6 @@
 const MAX_EVENT_BYTES = 64 * 1024;
+const STEP_MS = 3 * 60_000;
+const STEPS = 20;
 const MAX_ANSWER_BYTES = 1024 * 1024;
 /* @info - OpenAI adds "usage":null to every other part */
 const REPORT = /"(usage|timings)"\s*:\s*\{/;
@@ -19,18 +21,35 @@ interface Counts {
   input: number;
   output: number;
   uncounted: number;
+  /** Why the last request failed: a status, `timeout`, `unreachable` or `broken`. Since the first failure in a row. */
+  problem?: { reason: string; since: string };
+  /** When the last request that failed was sent. */
+  failedAt: number;
 }
+
+/** What happened to the requests of apps in 3 minutes. */
+interface Step {
+  answered: number;
+  by_backup: number;
+  failed: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+const newStep = (): Step => ({ answered: 0, by_backup: 0, failed: 0, input_tokens: 0, output_tokens: 0 });
 
 /** What each configured model did since the start. Kept in memory only. */
 export class Usage {
   private readonly since = new Date().toISOString();
   private readonly models: Map<string, Counts>;
+  /** By the number of 3 minute steps since 1970. */
+  private readonly steps = new Map<number, Step>();
 
   constructor(names: Iterable<string>) {
     this.models = new Map(
       [...names].map((name) => [
         name,
-        { requests: 0, failed: 0, interrupted: 0, asFallback: 0, answers: 0, firstMs: 0, input: 0, output: 0, uncounted: 0 },
+        { requests: 0, failed: 0, interrupted: 0, asFallback: 0, answers: 0, firstMs: 0, input: 0, output: 0, uncounted: 0, failedAt: 0 },
       ]),
     );
   }
@@ -39,10 +58,41 @@ export class Usage {
     return this.models.get(name)!;
   }
 
+  fail(name: string, reason: string, sentAt: number) {
+    const counts = this.of(name);
+    counts.failed++;
+    counts.failedAt = sentAt;
+    /* @info - with any other 4xx, the request of the app is wrong and not the model */
+    if (/^(401|403|404|408|429|5\d\d|timeout|unreachable|broken)$/.test(reason)) {
+      counts.problem = { reason, since: counts.problem?.since ?? new Date().toISOString() };
+    }
+  }
+
+  /** An answer clears the problem, but not one that was sent before the failure and only ended later. */
+  succeed(name: string, sentAt: number) {
+    const counts = this.of(name);
+    if (sentAt > counts.failedAt) counts.problem = undefined;
+  }
+
+  /** The current 3 minutes. */
+  now(): Step {
+    const index = Math.floor(Date.now() / STEP_MS);
+    for (const old of this.steps.keys()) if (old <= index - STEPS) this.steps.delete(old);
+    const step = this.steps.get(index) ?? newStep();
+    this.steps.set(index, step);
+    return step;
+  }
+
   report() {
+    const current = Math.floor(Date.now() / STEP_MS);
     return {
       object: "usage",
       since: this.since,
+      last_hour: {
+        since: new Date((current - STEPS + 1) * STEP_MS).toISOString(),
+        minutes: STEP_MS / 60_000,
+        steps: Array.from({ length: STEPS }, (_, index) => this.steps.get(current - STEPS + 1 + index) ?? newStep()),
+      },
       models: [...this.models].map(([id, counts]) => ({
         id,
         requests: counts.requests,
@@ -53,6 +103,7 @@ export class Usage {
         input_tokens: counts.input,
         output_tokens: counts.output,
         uncounted: counts.uncounted,
+        problem: counts.problem ?? null,
       })),
     };
   }

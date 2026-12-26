@@ -5,11 +5,11 @@ import type { AddressInfo } from "node:net";
 import { createAdaptorServer, type HttpBindings } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { CHAT_HEADERS, CHAT_PAGE } from "./chat.js";
 import { startLlama, type LocalModel } from "./llama.js";
 import { LOGO } from "./logo.js";
 import { reachable, sendChat, type Target } from "./provider.js";
 import { askForTokens, Usage, watchAnswer, watchStream, type Tokens, type Watcher } from "./usage.js";
+import { UI_HEADERS, UI_PAGE } from "./ui.js";
 
 /** A finished request. Holds no content, key or query. */
 export interface RequestLog {
@@ -31,6 +31,11 @@ interface Try {
   model: string;
   startedAt: number;
   works: boolean;
+  asFallback: boolean;
+  /** The provider stopped in the middle of its answer. */
+  broken?: boolean;
+  /** Why it failed, for people. */
+  reason: string;
   tokens?: Tokens;
 }
 
@@ -44,8 +49,12 @@ export interface GatewayOptions {
   port: number;
   /** When set, every /v1 request needs it as a Bearer token. */
   key?: string;
-  /** Serves the chat page at /chat. */
-  chat?: boolean;
+  /** Serves the web UI at /. */
+  ui?: boolean;
+  /** For people: where a model runs, and its name there. */
+  describe?: (model: Target | LocalModel) => [place: string, realName: string];
+  /** Shown in the web UI. */
+  version?: string;
   log?: (request: RequestLog) => void;
   /** For problems outside a request, such as a local model server that stopped. */
   warn?: (message: string) => void;
@@ -58,6 +67,7 @@ export interface Gateway {
   stop(): Promise<void>;
 }
 
+const STATUS_MS = 10_000;
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 export function isLoopback(host: string): boolean {
@@ -163,9 +173,35 @@ async function ask(target: Target, body: string, signal: AbortSignal): Promise<R
   }
 }
 
-function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<string, Target>) {
+/** Whether each model's server accepts a connection, and since when not. Asked only when someone wants to know, at most every 10 seconds. */
+function statusChecker(models: ReadonlyMap<string, Target>) {
+  let checkedAt = -Infinity;
+  let checks = new Map<string, Promise<boolean>>();
+  const downSince = new Map<string, string>();
+  const isUp = ({ baseUrl, local }: Target): boolean | Promise<boolean> => {
+    if (local) return baseUrl !== "";
+    if (performance.now() - checkedAt > STATUS_MS) {
+      checkedAt = performance.now();
+      checks = new Map();
+      for (const target of models.values()) {
+        const { origin } = target.local ? { origin: "" } : new URL(target.baseUrl);
+        if (origin && !checks.has(origin)) checks.set(origin, reachable(target, new AbortController().signal));
+      }
+    }
+    return checks.get(new URL(baseUrl).origin)!;
+  };
+  return async (id: string, target: Target) => {
+    const up = await isUp(target);
+    if (up) downSince.delete(id);
+    else if (!downSince.has(id)) downSince.set(id, new Date().toISOString());
+    return { reachable: up, down_since: downSince.get(id) ?? null };
+  };
+}
+
+function createApp({ key, ui, describe, version, log, models: described }: GatewayOptions, models: ReadonlyMap<string, Target>) {
   const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number; last?: Try } }>();
   const usage = new Usage(models.keys());
+  const check = statusChecker(models);
   const keyHash = key ? sha256(key) : undefined;
 
   app.onError((_, c) => fail(c, 500, "internal_error", "Yeti hit an unexpected error"));
@@ -183,8 +219,15 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       const last = c.get("last");
       if (last) {
         const counts = usage.of(last.model);
-        if (interrupted) counts.interrupted++;
-        else if (!last.works) counts.failed++;
+        const step = usage.now();
+        const failed = last.broken || (!last.works && !interrupted);
+        if (failed) usage.fail(last.model, last.broken ? "broken" : last.reason, last.startedAt);
+        else if (interrupted) counts.interrupted++;
+        else usage.succeed(last.model, last.startedAt);
+        if (failed) step.failed++;
+        else if (!interrupted || firstAt) step[last.asFallback ? "by_backup" : "answered"]++;
+        step.input_tokens += last.tokens?.input ?? 0;
+        step.output_tokens += last.tokens?.output ?? 0;
         if (last.works && firstAt) {
           counts.answers++;
           counts.firstMs += firstAt - last.startedAt;
@@ -193,6 +236,8 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
         counts.output += last.tokens?.output ?? 0;
         if ((interrupted || last.works) && !last.tokens) counts.uncounted++;
       }
+      /* @info - the web UI asks for these every few seconds, which would bury the other lines */
+      if (outgoing.statusCode === 200 && /^\/v1\/(status|usage)$/.test(incoming.url ?? "")) return;
       log?.({
         /* @info - the raw path, because the decoded one can hold codes that control a terminal */
         path: (incoming.url ?? "")
@@ -211,7 +256,7 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
     return next();
   });
 
-  if (chat) app.get("/chat", (c) => c.html(CHAT_PAGE, 200, CHAT_HEADERS));
+  if (ui) app.get("/", (c) => c.html(UI_PAGE, 200, UI_HEADERS));
 
   app.use("/v1/*", async (c, next) => {
     if (keyHash) {
@@ -236,6 +281,14 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
   );
 
   app.get("/v1/usage", (c) => c.json(usage.report()));
+
+  app.get("/v1/status", async (c) => {
+    const status = [...models].map(async ([id, target]) => {
+      const [place, realName] = describe?.(described.get(id)!) ?? [null, null];
+      return { id, runs_on: place, real_name: realName, fallback: target.fallback ?? null, ...(await check(id, target)) };
+    });
+    return c.json({ object: "status", version: version ?? null, models: await Promise.all(status) });
+  });
 
   app.post(
     "/v1/chat/completions",
@@ -273,7 +326,7 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       let last: Try;
       let hidesReport: boolean;
       for (let failed = ""; ; ) {
-        last = { model: name, startedAt: performance.now(), works: false };
+        last = { model: name, startedAt: performance.now(), works: false, asFallback: failed !== "", reason: "" };
         c.set("last", last);
         usage.of(name).requests++;
         if (failed) usage.of(name).asFallback++;
@@ -290,13 +343,14 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
         clearTimeout(timer);
         late = limit.signal.aborted;
         if (late) upstream = undefined;
+        last.reason = late ? "timeout" : String(upstream?.status ?? "unreachable");
         if (failed || fallback) headers.set("x-yeti-model", encodeURI(name.replace(/\p{Cs}/gu, "?")));
         /* @info - other errors, such as a wrong key, go to the app: a fallback would hide the mistake */
         const works = upstream && upstream.status !== 429 && upstream.status < 500;
         if (works || !fallback || signal.aborted) break;
 
-        usage.of(name).failed++;
-        failed += `${name} ${late ? "timeout" : (upstream?.status ?? "unreachable")} > `;
+        usage.fail(name, last.reason, last.startedAt);
+        failed += `${name} ${last.reason} > `;
         void upstream?.body?.cancel().catch(() => {});
         upstream = undefined;
         name = target.fallback!;
@@ -320,7 +374,10 @@ function createApp({ key, chat, log }: GatewayOptions, models: ReadonlyMap<strin
       const stream = upstream.body && relay(
         upstream.body,
         () => c.get("firstAt") ?? c.set("firstAt", performance.now()),
-        () => c.env.outgoing.destroy(),
+        () => {
+          last.broken = true;
+          c.env.outgoing.destroy();
+        },
         /* @info - when a model crashes midway, llama.cpp ends the stream as if the answer were complete */
         target.local && isStream ? "[DONE]" : "",
         upstream.ok ? watcher : undefined,

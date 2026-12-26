@@ -1,5 +1,8 @@
 # Design
 
+> Changed later by `web-ui`: the chat is a view of the page at `/`, which `--ui` or `server.ui` turns on. `--chat`, `server.chat` and
+> `/chat` are gone.
+
 - **D1:** the config code lives in `packages/cli/src/config.ts` and produces the same `GatewayOptions` as the flags.
 - **D2:** flags and file share one last step that checks the host, port and `YETI_KEY`. A file cannot open Yeti to a
   network without a key.

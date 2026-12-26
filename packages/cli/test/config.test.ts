@@ -53,7 +53,7 @@ const FULL = {
   host: "127.0.0.1",
   port: 8080,
   key: undefined,
-  chat: true,
+  ui: true,
 };
 const KEYS = { OPENAI_API_KEY: "fake-openai", ANTHROPIC_API_KEY: "fake-anthropic", LAB_KEY: "fake-lab", YETI_UPSTREAM_KEY: "fake-upstream" };
 const example = readFileSync(fileURLToPath(new URL("../../../examples/yeti.yaml", import.meta.url)), "utf8");
@@ -103,7 +103,7 @@ test("models can fall back to each other in a row, in any order", async () => {
 test("defaults", async () => {
   for (const yaml of [ONE, `server:\n${ONE}`]) {
     expect(await load(yaml)).toMatchObject({ host: "127.0.0.1", port: 8080 });
-    expect((await load(yaml)).chat).toBeFalsy();
+    expect((await load(yaml)).ui).toBeFalsy();
   }
 });
 
@@ -124,10 +124,10 @@ test.each(["openai/x", "anthropic/x"])("a url wins over the prefix of %s, and ge
 });
 
 test("flags override the file", async () => {
-  const yaml = `server:\n  host: 0.0.0.0\n  port: 9000\n  chat: false\n${ONE}`;
+  const yaml = `server:\n  host: 0.0.0.0\n  port: 9000\n  ui: false\n${ONE}`;
   expect(await load(yaml, { YETI_KEY: "fake-key" })).toMatchObject({ host: "0.0.0.0", port: 9000, key: "fake-key" });
-  const flags = ["--host", "127.0.0.1", "--port", "9001", "--chat"];
-  expect(await load(yaml, {}, flags)).toMatchObject({ host: "127.0.0.1", port: 9001, chat: true });
+  const flags = ["--host", "127.0.0.1", "--port", "9001", "--ui"];
+  expect(await load(yaml, {}, flags)).toMatchObject({ host: "127.0.0.1", port: 9001, ui: true });
 });
 
 test("needs YETI_KEY to listen on a network", async () => {
@@ -182,7 +182,8 @@ test.each([
   [`server:\n  host: 127.0.0.1\n    key:hunter2\n${ONE}`, HOST],
   [`server:\n  host: 1\n${ONE}`, HOST],
   [`server:\n  host: ""\n${ONE}`, HOST],
-  [`server:\n  chat: yes\n${ONE}`, "server.chat must be true or false"],
+  [`server:\n  ui: yes\n${ONE}`, "server.ui must be true or false"],
+  [`server:\n  chat: true\n${ONE}`, "server.chat is now server.ui"],
   ...["-1", "65536", "80.5", '"8080"', ""].map((port) => [`server:\n  port: ${port}\n${ONE}`, PORT]),
   ["models:\n  - ollama/a\n", "models[0] must hold settings, such as name: ollama/llama3.1"],
   ["models:\n  - modle: x\n", "models[0] has an unknown field 'modle'"],

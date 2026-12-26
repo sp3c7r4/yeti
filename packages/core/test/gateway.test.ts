@@ -198,23 +198,27 @@ test("lists models and reports health", async () => {
   expect(await health.json()).toEqual({ status: "ok" });
 });
 
-test("serves the chat page only when asked, and it can run only its own script", async () => {
+test("serves the web UI only when asked, and it can run only its own script", async () => {
   const off = await gateway("http://127.0.0.1:1/v1");
-  expect((await fetch(`${off.url}/chat`)).status).toBe(404);
+  expect((await fetch(`${off.url}/`)).status).toBe(404);
 
-  const { url } = await gateway("http://127.0.0.1:1/v1", { chat: true, key: "fake-gateway-key" });
-  const res = await fetch(`${url}/chat`);
+  const { url } = await gateway("http://127.0.0.1:1/v1", { ui: true, key: "fake-gateway-key" });
+  const res = await fetch(`${url}/`);
   const html = await res.text();
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+  expect([res.headers.get("x-content-type-options"), res.headers.get("referrer-policy")]).toEqual(["nosniff", "no-referrer"]);
   expect(html).not.toContain("fake-gateway-key");
   const inline = (tag: string) => html.match(new RegExp(`(?<=<${tag}>)[^]*(?=</${tag}>)`))![0];
   const hash = (tag: string) => `'sha256-${createHash("sha256").update(inline(tag)).digest("base64")}'`;
   expect(res.headers.get("content-security-policy")).toBe(
-    `default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self'; img-src 'self'; ` +
+    `default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self'; img-src 'self'; font-src data:; ` +
       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   );
   expect(() => new Function(inline("script"))).not.toThrow();
+  /* names of models and texts of providers are not trusted */
+  expect(inline("script")).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  expect(html.replaceAll("http://www.w3.org/2000/svg", "")).not.toMatch(/https?:\/\//);
   expect((await fetch(`${url}/v1/models`)).status).toBe(401);
 });
 
@@ -225,12 +229,12 @@ test("serves the icon without the chat page", async () => {
 
 test("uses the README logo as the icon and in the chat page", async () => {
   const logo = readFileSync(new URL("../../../docs/assets/logo.svg", import.meta.url), "utf8").trim();
-  const { url } = await gateway("http://127.0.0.1:1/v1", { chat: true, key: "fake-gateway-key" });
+  const { url } = await gateway("http://127.0.0.1:1/v1", { ui: true, key: "fake-gateway-key" });
   const icon = await fetch(`${url}/favicon.ico`);
   expect(icon.status).toBe(200);
   expect(icon.headers.get("content-type")).toBe("image/svg+xml");
   expect(await icon.text()).toBe(logo);
-  const html = await (await fetch(`${url}/chat`)).text();
+  const html = await (await fetch(`${url}/`)).text();
   expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.ico">');
   expect(html).toContain(logo.match(/<path [^>]+>/)![0]);
 });

@@ -83,9 +83,10 @@ test("host, port and gateway key", () => {
   expect(parse("--model ollama/a --host [::1]").host).toBe("::1");
 });
 
-test("--chat turns the chat page on", () => {
-  expect(parse("--model ollama/a --chat").chat).toBe(true);
-  expect(parse("--model ollama/a").chat).toBeFalsy();
+test("--ui turns the web UI on, and --chat says so", () => {
+  expect(parse("--model ollama/a --ui").ui).toBe(true);
+  expect(parse("--model ollama/a").ui).toBeUndefined();
+  expect(() => parse("--model ollama/a --chat")).toThrow(new Error("--chat is now --ui. The chat is part of the web UI."));
 });
 
 test("help and version", () => {

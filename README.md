@@ -19,7 +19,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> |
   <a href="#connect-your-app">Connect your app</a> |
-  <a href="#chat-page">Chat page</a> |
+  <a href="#web-ui">Web UI</a> |
   <a href="#reference">Reference</a> |
   <a href="#roadmap">Roadmap</a>
 </p>
@@ -68,10 +68,10 @@ ollama pull qwen2.5:0.5b
 **3. Start it**
 
 ```bash
-yeti --model ollama/qwen2.5:0.5b --chat
+yeti --model ollama/qwen2.5:0.5b --ui
 ```
 
-Open http://127.0.0.1:8080/chat and say hello.
+Open http://127.0.0.1:8080/#chat and say hello. (With v0.3.0, use `--chat` and open http://127.0.0.1:8080/chat.)
 
 <details>
 <summary><b>Updates, install problems and supported machines</b></summary>
@@ -154,7 +154,7 @@ Once you have a few models, put them in `yeti.yaml` instead of typing them each 
 ```yaml
 server:
   port: 8080
-  chat: true
+  ui: true
 
 models:
   - name: ollama/llama3.1
@@ -216,16 +216,25 @@ models:
 It is tested on x64, with and without an NVIDIA graphics card (GTX 1050). llama.cpp decides how much of the model goes to
 the card. When Yeti starts in a terminal, it shows the card that `llama-server` found. With an older card, the very first answer can take minutes, because NVIDIA prepares its code for the card once.
 
-## Chat page
+## Web UI
 
-Add `--chat` to try your models in the browser. Pick one, send a message, and see how quickly it answers.
+> This is newer than v0.3.0. Until v0.4.0 is out, use `--chat` instead of `--ui`, and open `/chat`. It has only the chat.
+
+Add `--ui` and open Yeti's address in the browser:
 
 <p align="center">
-  <img src="docs/assets/chat.png" alt="The Yeti chat page with two questions, their replies and how long each one took" width="720">
+  <img src="docs/assets/overview.png" alt="The Yeti overview: requests, failures, waiting time and tokens, two charts of the last hour, and a table of the models with their state" width="860">
 </p>
 
-The page is off unless you ask for it. If you set `YETI_KEY`, the page asks for it. Chats and the key are gone when you
-close or reload the page.
+- **Overview:** which models are up, why one is failing, and how much each one is used. The charts show the last hour, with requests a
+  backup had to answer in yellow. It refreshes every 5 seconds.
+- **Chat:** pick a model, send a message, and see how quickly it answers. Lists, tables and code are formatted.
+
+"Up" means that the server of a model answers. It does not check the model or your key, because that would take a real request,
+which can cost money.
+
+The page is off unless you ask for it. If you set `YETI_KEY`, the page asks for it. Chats and the key are gone when you close or
+reload the page.
 
 ## Keep going when a model is down
 
@@ -304,10 +313,10 @@ put a reverse proxy in front of it on a network you do not trust.
 | --- | --- |
 | `--model <name>` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, a `.gguf` model file, or any name with `--url`. Repeat for more models. |
 | `--url <url>` | Use another OpenAI-compatible server (one model only) |
-| `--config <file>`, `-c` | Read models and settings from a YAML file. `--host`, `--port` and `--chat` override it. |
+| `--config <file>`, `-c` | Read models and settings from a YAML file. `--host`, `--port` and `--ui` override it. |
 | `--host <host>` | Address to listen on (default `127.0.0.1`) |
 | `--port <port>` | Port to listen on (default `8080`) |
-| `--chat` | Also serve a page at `/chat` to test your models in the browser |
+| `--ui` | Also serve the web UI at `/`: your models, their usage and a chat |
 | `--help`, `--version` | Show help or the version |
 
 </details>
@@ -320,7 +329,7 @@ put a reverse proxy in front of it on a network you do not trust.
 | `version` | `1` | The version of the file format |
 | `server.host` | `127.0.0.1` | Address to listen on. Other machines need `YETI_KEY` to be set. |
 | `server.port` | `8080` | Port to listen on |
-| `server.chat` | `false` | Also serve the chat page |
+| `server.ui` | `false` | Also serve the web UI |
 | `llama` | found on your PATH | The `llama-server` program, for model files |
 | `models[].name` | required | The name your apps use, without spaces |
 | `models[].model` | same as `name` | `ollama/<model>`, `openai/<model>`, `anthropic/<model>`, or any name with `url` |
@@ -364,7 +373,8 @@ Started in someone else's folder, Yeti could use their key, so look at that line
 | `GET /v1/models` | List your models |
 | `GET /v1/usage` | Requests, failures and tokens for each model |
 | `GET /health` | Check that Yeti is running |
-| `GET /chat` | The chat page, with `--chat` |
+| `GET /v1/status` | Where each model runs, and whether its server can be reached |
+| `GET /` | The web UI, with `--ui` |
 | `GET /favicon.ico` | The Yeti logo |
 
 Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
@@ -374,13 +384,13 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 ## Roadmap
 
 - [x] **CLI gateway:** Ollama, OpenAI and OpenAI-compatible servers, with streaming
-- [x] **Chat page:** test models in the browser
+- [x] **Web UI:** see your models and their usage, and chat with them in the browser
 - [x] **Easy install:** ready-made programs for x64 and ARM
 - [x] **Config file:** keep your models and settings in one YAML file
 - [x] **More providers:** Claude models from Anthropic
 - [x] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [x] **Fallback:** another model answers when one is down
-- [ ] **Production features:** usage limits, metrics and a full web UI
+- [ ] **Production features:** usage limits and metrics
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
 Yeti is young, and the order may change. It is tested with real answers from Ollama, OpenAI and
@@ -440,6 +450,9 @@ Read more: [full design](docs/spec-v2.1.md), [first version spec](openspec/chang
 ## License
 
 [Apache License 2.0](LICENSE)
+
+The web UI uses the Geist fonts, Phosphor icons, and two [icons from SVG Repo](https://www.svgrepo.com) by iconhub and Solar Icons
+([licenses](ASSET-LICENSES)).
 
 The NVIDIA and AMD logos belong to their owners. Yeti shows them only to name your graphics card, and is not connected to
 either company.

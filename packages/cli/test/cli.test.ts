@@ -159,15 +159,20 @@ test("ignores bunfig.toml in the current folder", async () => {
   expect(existsSync(join(folder, "ran"))).toBe(false);
 });
 
-test("serves the chat page and prints its address", async () => {
-  const run = yeti(["--model", "ollama/a", "--port", "0", "--chat"]);
-  const chat = (await run.url()).replace("/v1", "/chat");
-  await vi.waitFor(() => expect(run.out.stdout).toContain(`Chat: ${chat}\n`));
-  expect(await (await fetch(chat)).text()).toContain("<title>Yeti chat</title>");
+test("serves the web UI and prints its address", async () => {
+  const run = yeti(["--model", "ollama/a", "--port", "0", "--ui"]);
+  const url = await run.url();
+  const ui = url.replace("/v1", "/");
+  await vi.waitFor(() => expect(run.out.stdout).toContain(`Web UI: ${ui}\n`));
+  expect(await (await fetch(ui)).text()).toContain("<title>Yeti</title>");
+  const status = (await (await fetch(`${url}/status`)).json()) as any;
+  expect(status.version).toBe("0.3.0");
+  const [model] = status.models;
+  expect(model).toMatchObject({ id: "ollama/a", runs_on: "Ollama", real_name: "a", fallback: null });
 
   const off = yeti(["--model", "ollama/a", "--port", "0"]);
   await off.url();
-  expect(off.out.stdout).not.toContain("Chat");
+  expect(off.out.stdout).not.toContain("Web UI");
 });
 
 test("starts from a config file and sends each server only its own key", async () => {
@@ -184,7 +189,7 @@ test("starts from a config file and sends each server only its own key", async (
     );
   const config = `server:
   port: 0
-  chat: true
+  ui: true
 models:
   - { name: fast, model: big-model, url: "http://127.0.0.1:${await server("a")}", key: "\${LAB_KEY}" }
   - { name: open, url: "http://127.0.0.1:${await server("b")}" }
@@ -207,7 +212,7 @@ models:
     ["a", "/v1/chat/completions", "big-model", "Bearer fake-lab-key"],
     ["b", "/v1/chat/completions", "open", undefined],
   ]);
-  expect((await fetch(url.replace("/v1", "/chat"))).status).toBe(200);
+  expect((await fetch(url.replace("/v1", "/"))).status).toBe(200);
   expect(run.out.stdout + run.out.stderr).not.toContain("fake-");
 });
 

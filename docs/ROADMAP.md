@@ -14,7 +14,9 @@ None. v0.3.0 holds everything from `local-models` to `edgetest/` in the list bel
 - Local models: `kill -9` or a closed terminal in the first milliseconds of a start can leave `llama-server` running. Closing
   this gap needs a small fixed shell script, which `AGENTS.md` does not allow now.
 - Local models: a crash can give a plain text error that is labelled as JSON.
-- Limits, saved usage, Prometheus metrics and the rest of the web UI (the chat page exists).
+- Save usage in SQLite, which Bun and Node both include (2.3 MB in the program, measured), so that it survives a restart. Needs Node 22.13.
+- Limits and Prometheus metrics.
+- Web UI: a log of requests, metrics over time, config editing.
 - Choose a linter.
 - Refuse odd model names at start, such as `openai//x`, and keep an error on one line when a name has a line break.
 - Test Bun's `--smol` for lower memory use under load.
@@ -43,3 +45,4 @@ None. v0.3.0 holds everything from `local-models` to `edgetest/` in the list bel
 | 2026-12-25 | `edgetest/`: Yeti with a model on small devices made with Docker | Qwen 2.5 0.5B: 12 tokens/s with 1 GB and 1 core, 30 with 4 GB and 4 cores, 2 to 4 with 512 MB, where a large context ran out of memory and the fallback answered |
 | 2026-12-25 | `usage`: requests, failures and tokens for each model | tests on Bun, Node and the program, review, real Ollama, OpenAI and llama.cpp |
 | 2026-12-25 | `env-file`: keys from a `.env` file | tests on Bun, Node and the program, review, real OpenAI answer |
+| 2026-12-25 | `web-ui`: models, usage and chat in the browser with `--ui`, instead of `--chat` | tests on Bun, Node and the program, review, real Chrome at 14 sizes |

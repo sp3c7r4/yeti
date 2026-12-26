@@ -16,9 +16,9 @@ test("shows the logo beside the address, models and access", () => {
   expect(Math.max(...plain(screen).split("\n").map((line) => line.length))).toBeLessThanOrEqual(100);
 });
 
-test("shows the chat address only when it is on", () => {
-  expect(plain(banner(info, 100, true))).not.toContain("Chat");
-  expect(plain(banner({ ...info, chat: "http://127.0.0.1:8080/chat" }, 100, true))).toContain("http://127.0.0.1:8080/chat");
+test("shows the web UI address only when it is on", () => {
+  expect(plain(banner(info, 100, true))).not.toContain("Web UI");
+  expect(plain(banner({ ...info, ui: "http://127.0.0.1:8080/" }, 100, true))).toContain("Web UI    http://127.0.0.1:8080/\n");
 });
 
 test("leaves out the logo when it does not fit", () => {

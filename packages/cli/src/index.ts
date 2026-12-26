@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
 import { graphicsCards, isLoopback, startGateway, type RequestLog } from "@yeti/core";
-import { parseCli, USAGE } from "./args.js";
+import { behind, parseCli, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
 import { logLine, wantsColor } from "./log.js";
@@ -38,7 +38,7 @@ async function main() {
 
   const plain = !process.stdout.isTTY || process.env.TERM === "dumb";
   const findingCards = options.llama && !plain ? graphicsCards(options.llama, stopping.signal) : undefined;
-  const starting = startGateway({ ...options, log, warn, signal: stopping.signal });
+  const starting = startGateway({ ...options, describe: behind, version: readVersion(), log, warn, signal: stopping.signal });
   const gateway = await starting.catch((error: NodeJS.ErrnoException) => {
     /* @info - stop() ends the program */
     if (stopping.signal.aborted) return new Promise<never>(() => {});
@@ -53,17 +53,17 @@ async function main() {
 
   const origin = `http://${host}:${gateway.port}`;
   const url = `${origin}/v1`;
-  const chat = options.chat ? `${origin}/chat` : undefined;
+  const ui = options.ui ? `${origin}/` : undefined;
   const { models, envKeys } = options;
   if (plain) {
     const lines = [`Yeti is running at ${url}`, `Models: ${[...models.keys()].join(", ")}`];
-    if (chat) lines.push(`Chat: ${chat}`);
+    if (ui) lines.push(`Web UI: ${ui}`);
     if (envKeys.length > 0) lines.push(`Keys from .env: ${envKeys.join(", ")}`);
     return console.log(lines.join("\n"));
   }
   const reach = isLoopback(options.host) ? "This machine" : "Your network";
   const access = `${reach}${options.key ? ", with YETI_KEY" : " only"}`;
-  console.log(banner({ version: readVersion(), url, models, access, chat, envKeys, cards }, process.stdout.columns, color));
+  console.log(banner({ version: readVersion(), url, models, access, ui, envKeys, cards }, process.stdout.columns, color));
 }
 
 main().catch((error: Error) => {

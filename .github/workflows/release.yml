@@ -40,13 +40,13 @@ jobs:
       - name: Package the tested program
         run: |
           mkdir package
-          cp dist/yeti LICENSE package/
+          cp dist/yeti LICENSE ASSET-LICENSES package/
           for path in core/node_modules/hono core/node_modules/@hono/node-server cli/node_modules/yaml cli/node_modules/zod; do
             echo "== ${path#*/node_modules/}"
             cat "packages/$path/LICENSE"
           done > package/THIRD-PARTY-LICENSES
           echo "== Bun: https://bun.com/docs/project/license" >> package/THIRD-PARTY-LICENSES
-          tar -czf "yeti-linux-${{ matrix.cpu }}.tar.gz" -C package yeti LICENSE THIRD-PARTY-LICENSES
+          tar -czf "yeti-linux-${{ matrix.cpu }}.tar.gz" -C package yeti LICENSE ASSET-LICENSES THIRD-PARTY-LICENSES
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yeti-linux-${{ matrix.cpu }}

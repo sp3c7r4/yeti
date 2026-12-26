@@ -1,5 +1,8 @@
 # Design
 
+> Changed later by `web-ui`: the chat is a view of the page at `/`, which `--ui` or `server.ui` turns on. `--chat`, `server.chat` and
+> `/chat` are gone.
+
 - **D1:** one HTML page kept as a string in `core`, so it works on Node, on Bun and in the single-file program.
 - **D2:** a content security policy allows only the page's own script and style, by hash, and requests to Yeti itself.
 - **D3:** the page is served without a key, because it holds no data. Every request it makes goes through `/v1`, which

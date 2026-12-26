@@ -4,7 +4,7 @@ version: 1
 server:
   host: 127.0.0.1 # another address, such as 0.0.0.0, needs YETI_KEY to be set
   port: 8080
-  chat: true # test your models in the browser at /chat
+  ui: true # your models, their usage and a chat in the browser
 
 models:
   - name: ollama/llama3.1
