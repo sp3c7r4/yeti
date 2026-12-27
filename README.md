@@ -25,7 +25,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/terminal.png" alt="Yeti running in a terminal, showing its address, chat page, model and access" width="680">
+  <img src="docs/assets/terminal.png" alt="Yeti in a terminal: its address, the web UI, the graphics card, a table of four models, and one line for each request" width="720">
+</p>
+
+<p align="center">
+  <img src="docs/assets/overview.png" alt="The Yeti dashboard: requests, failures, waiting time and tokens of the last 7 days, two charts, and a table of the models with their state" width="860"><br>
+  <sub>The dashboard, with sample data. <a href="#web-ui">More about the web UI</a></sub>
 </p>
 
 ## Why Yeti
@@ -41,9 +46,11 @@ your apps ──>│  Yeti  │──>   OpenAI and Claude, in the cloud
              └────────┘      any OpenAI-compatible server
 ```
 
-- **Nothing to configure.** Name a model and it runs. No database, no account, and a config file only if you want one.
+- **Nothing to configure.** Name a model and it runs. No database to set up, no account, and a config file only if you want one.
 - **Switch models, keep your code.** Going from local to cloud means changing one model name.
-- **Small.** One 46 MB program with nothing else to install.
+- **See what happens.** A built-in dashboard shows which models are up, how fast they answer and how much each one is used.
+- **Keeps going.** When one model is down, [another one answers](#keep-going-when-a-model-is-down).
+- **Small.** One 49 MB program with nothing else to install.
 - **Out of the way.** With 1,000 replies streaming at once, the first text took 102 ms through Yeti and 101 ms without
   it, using about 80 MB of memory. [See the test](openspec/changes/bun-engine/tasks.md).
 - **Private by default.** Yeti listens only on your own machine, and refuses to open to a network without a key. It
@@ -53,7 +60,7 @@ your apps ──>│  Yeti  │──>   OpenAI and Claude, in the cloud
 
 You need Linux or WSL, and [Ollama](https://ollama.com) for a local model.
 
-**1. Install Yeti** (about 20 MB to download)
+**1. Install Yeti** (about 22 MB to download)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/sp3c7r4/yeti/main/install.sh | sh
@@ -71,7 +78,7 @@ ollama pull qwen2.5:0.5b
 yeti --model ollama/qwen2.5:0.5b --ui
 ```
 
-Open http://127.0.0.1:8080/#chat and say hello. (With v0.3.0, use `--chat` and open http://127.0.0.1:8080/chat.)
+Open http://127.0.0.1:8080/ for the dashboard, and choose **Chat** to say hello. (With v0.3.0, use `--chat` and open http://127.0.0.1:8080/chat.)
 
 <details>
 <summary><b>Updates, install problems and supported machines</b></summary>
@@ -223,18 +230,18 @@ the card. When Yeti starts in a terminal, it shows the card that `llama-server` 
 Add `--ui` and open Yeti's address in the browser:
 
 <p align="center">
-  <img src="docs/assets/overview.png" alt="The Yeti overview: requests, failures, waiting time and tokens, two charts of the last hour, and a table of the models with their state" width="860">
+  <img src="docs/assets/chat.png" alt="The Yeti chat: a model on this machine answers with formatted code and a list" width="860">
 </p>
 
 - **Overview:** which models are up, why one is failing, and how much each one is used in the last hour, 24 hours, 7 days or
   30 days. Requests a backup had to answer are yellow. It refreshes every 5 seconds.
-- **Chat:** pick a model, send a message, and see how quickly it answers. Lists, tables and code are formatted.
+- **Chat:** pick a model, send a message, and see how quickly it answers. Lists, tables and code are formatted, and code has a Copy button.
 
 "Up" means that the server of a model answers. It does not check the model or your key, because that would take a real request,
 which can cost money.
 
 The page is off unless you ask for it. If you set `YETI_KEY`, the page asks for it. Chats and the key are gone when you close or
-reload the page.
+reload the page. The numbers stay: see [what each model uses](#see-what-each-model-uses).
 
 ## Keep going when a model is down
 
@@ -393,7 +400,8 @@ Yeti does not use `HTTP_PROXY` or `HTTPS_PROXY`.
 - [x] **More providers:** Claude models from Anthropic
 - [x] **Running models:** give Yeti a model file, and it runs the model itself through llama.cpp
 - [x] **Fallback:** another model answers when one is down
-- [ ] **Production features:** usage limits and metrics
+- [x] **Usage:** requests, waiting time and tokens for each model, kept for 90 days
+- [ ] **Production features:** usage limits, a log of requests and metrics for Prometheus
 - [ ] **Long term:** embeddings, team access, and several Yeti machines sharing the work
 
 Yeti is young, and the order may change. It is tested with real answers from Ollama, OpenAI and
