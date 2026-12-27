@@ -21,11 +21,12 @@ These override the spec.
 - Yeti will have a **built-in web UI**, but **not** in v0.1. The spec lists UI as a v1 non-goal; this replaces that.
 - The web UI is **one page, served only with `yeti --ui`**: an overview of the models and their usage, and a chat for testing them.
   There is no separate `--chat`.
+- Usage counts are **always saved** on the machine, without a setting to turn it off.
 - Yeti's short description is about being an **edge LLM gateway**: "Lightweight edge gateway for LLMs".
 
 ## Suggested, not yet agreed
 
-- Web UI: a log of requests, metrics over time and config editing.
+- Web UI: a log of requests and config editing.
 
 ## Open questions
 

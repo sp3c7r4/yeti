@@ -1,6 +1,10 @@
+import { addToFile, FIELDS, KEEP_HOURS, readFile, type Tally } from "./usage-file.js";
+
 const MAX_EVENT_BYTES = 64 * 1024;
 const STEP_MS = 3 * 60_000;
-const STEPS = 20;
+const HOUR_MS = 60 * 60_000;
+/* @info - no real answer has more, and sums of larger numbers would no longer be exact */
+const MAX_TOKENS = 1_000_000_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
 /* @info - OpenAI adds "usage":null to every other part */
 const REPORT = /"(usage|timings)"\s*:\s*\{/;
@@ -10,101 +14,175 @@ export interface Tokens {
   output: number;
 }
 
-/** Counts for one model. Holds no content. */
-interface Counts {
-  requests: number;
-  failed: number;
-  interrupted: number;
-  asFallback: number;
-  answers: number;
-  firstMs: number;
-  input: number;
-  output: number;
-  uncounted: number;
+/** The numbers of steps in each range, and their minutes. */
+const RANGES = new Map([["1h", [20, 3]], ["24h", [24, 60]], ["7d", [28, 360]], ["30d", [30, 1440]]] as const);
+export type Range = typeof RANGES extends Map<infer Name, unknown> ? Name : never;
+export const isRange = (value: string): value is Range => RANGES.has(value as Range);
+
+/** How the last requests to a model went. */
+interface State {
   /** Why the last request failed: a status, `timeout`, `unreachable` or `broken`. Since the first failure in a row. */
   problem?: { reason: string; since: string };
   /** When the last request that failed was sent. */
   failedAt: number;
 }
 
-/** What happened to the requests of apps in 3 minutes. */
-interface Step {
-  answered: number;
-  by_backup: number;
-  failed: number;
-  input_tokens: number;
-  output_tokens: number;
+/** Counts for each model in each piece of time. Holds no content. */
+type Tallies = Map<number, Map<string, Tally>>;
+
+const newTally = () => Object.fromEntries(FIELDS.map((field) => [field, 0])) as Tally;
+
+function addTo(models: Map<string, Tally>, name: string, more: Partial<Tally>) {
+  const tally = models.get(name) ?? newTally();
+  models.set(name, tally);
+  for (const field of FIELDS) tally[field] += more[field] ?? 0;
 }
 
-const newStep = (): Step => ({ answered: 0, by_backup: 0, failed: 0, input_tokens: 0, output_tokens: 0 });
+const average = ({ answers, first_ms }: Tally) => (answers ? Math.round(first_ms / answers) : null);
 
-/** What each configured model did since the start. Kept in memory only. */
+/** What each model did: since the start, in the last hour, and with a file also before the start. */
 export class Usage {
   private readonly since = new Date().toISOString();
-  private readonly models: Map<string, Counts>;
-  /** By the number of 3 minute steps since 1970. */
-  private readonly steps = new Map<number, Step>();
+  private readonly states: Map<string, State>;
+  private readonly sinceStart = new Map<string, Tally>();
+  /** By the number of 3 minute steps since 1970, for the last hour. */
+  private readonly steps: Tallies = new Map();
+  /** By the number of hours since 1970. What the file does not have yet. */
+  private unsaved: Tallies = new Map();
+  private warned = false;
+  /** Whether the last save worked. */
+  private saved = false;
+  private readAgainAt = 0;
 
-  constructor(names: Iterable<string>) {
-    this.models = new Map(
-      [...names].map((name) => [
-        name,
-        { requests: 0, failed: 0, interrupted: 0, asFallback: 0, answers: 0, firstMs: 0, input: 0, output: 0, uncounted: 0, failedAt: 0 },
-      ]),
-    );
+  constructor(names: Iterable<string>, private readonly file?: string, private readonly warn: (message: string) => void = () => {}) {
+    this.states = new Map([...names].map((name) => [name, { failedAt: 0 }]));
   }
 
-  of(name: string): Counts {
-    return this.models.get(name)!;
+  add(name: string, more: Partial<Tally>) {
+    addTo(this.sinceStart, name, more);
+    for (const [tallies, length, keep] of [[this.steps, STEP_MS, 20], [this.unsaved, HOUR_MS, KEEP_HOURS]] as const) {
+      const index = Math.floor(Date.now() / length);
+      if (!tallies.has(index)) {
+        for (const old of tallies.keys()) if (old <= index - keep) tallies.delete(old);
+        tallies.set(index, new Map());
+      }
+      addTo(tallies.get(index)!, name, more);
+    }
   }
 
   fail(name: string, reason: string, sentAt: number) {
-    const counts = this.of(name);
-    counts.failed++;
-    counts.failedAt = sentAt;
+    this.add(name, { failed: 1 });
+    const state = this.states.get(name)!;
+    state.failedAt = sentAt;
     /* @info - with any other 4xx, the request of the app is wrong and not the model */
     if (/^(401|403|404|408|429|5\d\d|timeout|unreachable|broken)$/.test(reason)) {
-      counts.problem = { reason, since: counts.problem?.since ?? new Date().toISOString() };
+      state.problem = { reason, since: state.problem?.since ?? new Date().toISOString() };
     }
   }
 
   /** An answer clears the problem, but not one that was sent before the failure and only ended later. */
   succeed(name: string, sentAt: number) {
-    const counts = this.of(name);
-    if (sentAt > counts.failedAt) counts.problem = undefined;
+    const state = this.states.get(name)!;
+    if (sentAt > state.failedAt) state.problem = undefined;
   }
 
-  /** The current 3 minutes. */
-  now(): Step {
-    const index = Math.floor(Date.now() / STEP_MS);
-    for (const old of this.steps.keys()) if (old <= index - STEPS) this.steps.delete(old);
-    const step = this.steps.get(index) ?? newStep();
-    this.steps.set(index, step);
-    return step;
+  /** Blocks everything while it waits for another program, at most `patience` milliseconds. */
+  save(patience = 250, afterFailure = "Trying again every minute. Until then, the counts are only in memory.") {
+    if (!this.file) return;
+    try {
+      addToFile(this.file, patience, this.unsaved);
+      this.unsaved = new Map();
+      this.saved = true;
+      this.warned = false;
+      this.readAgainAt = 0;
+    } catch (error) {
+      this.saved = false;
+      if (this.warned) return;
+      this.warned = true;
+      const { code = "", message } = error as NodeJS.ErrnoException;
+      this.warn(`Cannot save usage in ${this.file} (${/^E[A-Z]+$/.test(code) ? code : message}). ${afterFailure}`);
+    }
   }
 
-  report() {
-    const current = Math.floor(Date.now() / STEP_MS);
+  /** The counts of a range, or since the start. */
+  report(range?: Range) {
+    const models = range ? new Map<string, Tally>() : this.sinceStart;
+    let since = this.since;
+    let complete = true;
+    let steps;
+    if (range) {
+      const [count, minutes] = RANGES.get(range)!;
+      const inHours = minutes >= 60;
+      const [length, size] = inHours ? [HOUR_MS, minutes / 60] : [STEP_MS, 1];
+      const first = Math.floor(Date.now() / length) + 1 - count * size;
+      const values = Array.from({ length: count }, newTally);
+      const put = (step: number, name: string, tally: Tally) => {
+        if (!values[step]) return;
+        addTo(models, name, tally);
+        for (const field of FIELDS) values[step][field] += tally[field];
+      };
+      for (const [index, tallies] of inHours ? this.unsaved : this.steps) {
+        for (const [name, tally] of tallies) put(Math.floor((index - first) / size), name, tally);
+      }
+      if (inHours && this.file) {
+        /* @info - each look at a locked file blocks everything, and the next save warns when the problem stays */
+        complete = performance.now() >= this.readAgainAt;
+        try {
+          if (complete) for (const row of readFile(this.file, 250, first, count, size)) put(row.step, row.model, row);
+        } catch {
+          complete = false;
+          this.readAgainAt = performance.now() + 10_000;
+        }
+      }
+      since = new Date(first * length).toISOString();
+      steps = {
+        minutes,
+        since,
+        values: values.map((tally) => ({
+          answered: tally.app_answered,
+          by_backup: tally.app_by_backup,
+          failed: tally.app_failed,
+          input_tokens: tally.input_tokens,
+          output_tokens: tally.output_tokens,
+        })),
+      };
+    }
+    const all = new Map<string, Tally>();
+    for (const tally of models.values()) addTo(all, "", tally);
+    const total = all.get("") ?? newTally();
+    /* @info - a request that moves to a backup counts for both models, but the app sent it once */
+    const requests = total.requests - total.as_fallback;
     return {
       object: "usage",
-      since: this.since,
-      last_hour: {
-        since: new Date((current - STEPS + 1) * STEP_MS).toISOString(),
-        minutes: STEP_MS / 60_000,
-        steps: Array.from({ length: STEPS }, (_, index) => this.steps.get(current - STEPS + 1 + index) ?? newStep()),
+      range,
+      started: this.since,
+      since,
+      saved: this.saved && complete,
+      total: {
+        requests,
+        /* @info - requests count when they are sent, failures and tokens when they end, so a range can hold only the end */
+        failed: Math.min(requests, total.app_failed),
+        average_first_ms: average(total),
+        input_tokens: total.input_tokens,
+        output_tokens: total.output_tokens,
+        uncounted: total.uncounted,
       },
-      models: [...this.models].map(([id, counts]) => ({
-        id,
-        requests: counts.requests,
-        failed: counts.failed,
-        interrupted: counts.interrupted,
-        as_fallback: counts.asFallback,
-        average_first_ms: counts.answers ? Math.round(counts.firstMs / counts.answers) : null,
-        input_tokens: counts.input,
-        output_tokens: counts.output,
-        uncounted: counts.uncounted,
-        problem: counts.problem ?? null,
-      })),
+      models: [...this.states].map(([id, { problem }]) => {
+        const tally = models.get(id) ?? newTally();
+        return {
+          id,
+          requests: tally.requests,
+          failed: tally.failed,
+          interrupted: tally.interrupted,
+          as_fallback: tally.as_fallback,
+          average_first_ms: average(tally),
+          input_tokens: tally.input_tokens,
+          output_tokens: tally.output_tokens,
+          uncounted: tally.uncounted,
+          problem: problem ?? null,
+        };
+      }),
+      steps,
     };
   }
 }
@@ -126,7 +204,7 @@ function readTokens(json: string): { tokens: Tokens; onlyReport: boolean } | und
     const [input, output] = usage
       ? [usage.prompt_tokens, usage.completion_tokens]
       : [(timings.cache_n ?? 0) + timings.prompt_n, timings.predicted_n];
-    if (![input, output].every((count) => Number.isSafeInteger(count) && count >= 0)) return;
+    if (![input, output].every((count) => Number.isInteger(count) && count >= 0 && count <= MAX_TOKENS)) return;
     return { tokens: { input, output }, onlyReport: Array.isArray(choices) && choices.length === 0 };
   } catch {
     return;

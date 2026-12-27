@@ -72,6 +72,11 @@ main { flex: 1; min-width: 0; margin: .5rem .5rem .5rem 0; border-radius: .75rem
 #top p::after { content: ""; width: .375rem; height: .375rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; rotate: 45deg; }
 h1 { font-size: .875rem; font-weight: 400; }
 #test, #tools { margin-left: auto; }
+#ranges { display: flex; gap: .125rem; margin-left: auto; padding: .1875rem; border-radius: .625rem; background: var(--card); }
+#ranges + #test { margin-left: .25rem; }
+#ranges button { height: 1.875rem; padding: 0 .75rem; border: 0; border-radius: .4375rem; background: none; color: var(--quiet); font-size: .8125rem; white-space: nowrap; cursor: pointer; }
+#ranges button:hover { color: var(--yeti); }
+#ranges [aria-pressed="true"] { background: var(--grey); color: var(--text); font-weight: 500; }
 section { flex: 1; min-height: 0; padding: 0 1rem 1rem; display: flex; flex-direction: column; }
 #period { margin: auto; color: var(--quiet); text-align: center; text-wrap: balance; }
 #problem { margin-bottom: 1rem; color: var(--bad); font-size: .875rem; }
@@ -132,7 +137,24 @@ input, select, textarea { min-width: 0; min-height: 2.25rem; padding: 0 .75rem; 
 textarea::placeholder, input::placeholder { color: var(--quiet); opacity: 1; }
 select:hover { border-color: var(--yeti); }
 #tools { display: flex; gap: .5rem; min-width: 0; }
-#tools select { max-width: 20rem; text-overflow: ellipsis; }
+#tools select { max-width: 20rem; text-overflow: ellipsis; font-size: .875rem; cursor: pointer; }
+/* Looks like the select of shadcn. A browser that does not know base-select shows its own list. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0 .625rem 0 .75rem; transition: border-color .15s, background .15s; }
+  select:hover, select:open { background: var(--grey); }
+  select > button { display: contents; }
+  selectedcontent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select::picker-icon { content: ""; flex: none; width: .4375rem; height: .4375rem; margin: -.25rem .1875rem 0; border: solid var(--quiet); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+  ::picker(select) {
+    position-area: block-end span-inline-start; min-width: anchor-size(width); max-width: min(26rem, calc(100vw - 7rem)); max-height: min(24rem, 60dvh); margin-block: .375rem; padding: .25rem;
+    border: 1px solid var(--line); border-radius: .625rem; background: var(--card); color: var(--text); box-shadow: 0 .75rem 2rem #000a;
+    overflow-y: auto; scrollbar-width: thin; scrollbar-color: #444 transparent;
+  }
+  option { display: flex; align-items: center; gap: .75rem; min-height: 2rem; padding: .25rem .5rem; border-radius: .375rem; font-size: .875rem; overflow-wrap: anywhere; white-space: normal; cursor: pointer; }
+  option:hover, option:focus-visible { background: var(--grey); outline: none; }
+  option::checkmark { content: ""; order: 1; flex: none; width: .3125rem; height: .625rem; margin: -.125rem .1875rem 0 auto; border: solid var(--yeti); border-width: 0 2px 2px 0; rotate: 45deg; }
+}
 #talk { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #333 transparent; }
 #log, #start, #send { width: 100%; max-width: 48rem; margin: 0 auto; }
 #log { padding: .5rem .25rem 1.5rem; display: grid; gap: 1.5rem; }
@@ -225,6 +247,13 @@ textarea { flex: 1; max-height: 12rem; padding: .375rem .75rem; line-height: 1.5
   .list { max-height: none; }
 }
 @media (max-width: 63.99rem), (max-height: 37.99rem) { body:has(#chat:not([hidden])) main { height: calc(100dvh - 1rem); } }
+/* Next to the menu, a tablet has no room for the title and the times on one line. */
+@media (max-width: 59.99rem) {
+  #top:has(#ranges:not([hidden])) { flex-wrap: wrap; padding-bottom: .75rem; }
+  #ranges + #test { margin-left: auto; }
+  #ranges { order: 1; width: 100%; }
+  #ranges button { flex: 1; padding: 0; }
+}
 /* On a phone, the menu opens over the page, and the state of the models comes before the charts. */
 @media (max-width: 47.99rem) {
   #menu:not(:popover-open) { display: none; }
@@ -243,7 +272,7 @@ textarea { flex: 1; max-height: 12rem; padding: .375rem .75rem; line-height: 1.5
   #board, .stats, .charts { gap: .75rem; }
 }
 @media (pointer: coarse) {
-  .item, .button, .copy, #toggle, select, input, textarea { min-height: 2.75rem; }
+  .item, .button, .copy, #toggle, #ranges button, option, select, input, textarea { min-height: 2.75rem; }
   #toggle { min-width: 2.75rem; margin-left: -.75rem; }
   .try { display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 2.75rem; }
 }
@@ -267,9 +296,10 @@ const seconds = (ms) => (ms / 1000).toFixed(2) + " s";
 const digits = (number) => String(number).replace(/\\B(?=(\\d{3})+$)/g, ",");
 const short = (number) => (number < 10000 ? digits(number) : number < 999950 ? (number / 1000).toFixed(1) + "K" : (number / 1000000).toFixed(1) + "M");
 const two = (number) => String(number).padStart(2, "0");
+const time = (date) => two(date.getHours()) + ":" + two(date.getMinutes());
 const clock = (date) => {
   const day = date.toDateString();
-  return (day === new Date().toDateString() ? "" : day + ", ") + two(date.getHours()) + ":" + two(date.getMinutes());
+  return (day === new Date().toDateString() ? "" : day.slice(0, 10) + ", ") + time(date);
 };
 
 function add(parent, tag, className, text) {
@@ -315,7 +345,7 @@ function showView() {
   const open = unlock.hidden;
   overview.hidden = !open || inChat();
   chat.hidden = $("tools").hidden = !open || !inChat();
-  $("test").hidden = !open || inChat();
+  $("test").hidden = $("ranges").hidden = !open || inChat();
   $("title").textContent = inChat() ? "Chat" : "Overview";
   if (menu.matches(":popover-open")) menu.hidePopover();
   if (!chat.hidden && connected && matchMedia("(pointer: fine)").matches) box.focus();
@@ -353,7 +383,8 @@ function cannotConnect(message) {
 function setModels(ids) {
   if ([...model.options].map(({ value }) => value).join("\\n") === ids.join("\\n")) return;
   const chosen = model.value;
-  model.replaceChildren(...ids.map((id) => new Option(id)));
+  for (const old of [...model.options]) old.remove();
+  model.append(...ids.map((id) => new Option(id)));
   if (ids.includes(chosen)) model.value = chosen;
   refresh();
 }
@@ -381,10 +412,40 @@ async function connect() {
   void update();
 }
 
-/* Charts are drawn by hand: twenty steps of 3 minutes. */
+/* What the buttons show: the name, the title of the charts, and what stands below them at equal distances. */
+const RANGES = {
+  "1h": ["hour", "every 3 minutes", ["60m", "45m", "30m", "15m", "now"]],
+  "24h": ["24 hours", "every hour", ["24h", "18h", "12h", "6h", "now"]],
+  "7d": ["7 days", "every 6 hours", ["7d", "6d", "5d", "4d", "3d", "2d", "1d", "now"]],
+  "30d": ["30 days", "every 24 hours", ["30d", "20d", "10d", "now"]],
+};
+let range = "1h";
+/* The browser can forbid to remember anything. */
+try {
+  const chosen = localStorage.getItem("yeti-range");
+  if (Object.hasOwn(RANGES, chosen)) range = chosen;
+} catch {}
+const markRange = () => {
+  for (const button of $("ranges").children) button.setAttribute("aria-pressed", String(button.value === range));
+};
+markRange();
+$("ranges").addEventListener("click", ({ target }) => {
+  if (!target.value || target.value === range) return;
+  range = target.value;
+  try {
+    localStorage.setItem("yeti-range", range);
+  } catch {}
+  markRange();
+  void update();
+});
+
+/* Charts are drawn by hand. */
 const SVG = "http://www.w3.org/2000/svg";
 let steps = [];
 let stepsFrom = 0;
+let stepMs = 0;
+let drawn = "1h";
+let shownTime = "";
 
 function shape(parent, tag, className, attributes, text) {
   const element = parent.appendChild(document.createElementNS(SVG, tag));
@@ -418,9 +479,9 @@ function draw(plot, highest, paint) {
     shape(svg, "line", "", { x1: left, x2: width, y1: y(mark), y2: y(mark) });
     shape(svg, "text", "", { x: 0, y: y(mark) + 4 }, plain(mark));
   }
-  ["60m", "45m", "30m", "15m", "now"].forEach((text, index) => {
-    if (width < 260 && index % 2) return;
-    shape(svg, "text", "", { x: left + ((width - left) * index) / 4, y: height - 2, "text-anchor": index === 4 ? "end" : index ? "middle" : "start" }, text);
+  RANGES[drawn][2].forEach((text, index, { length }) => {
+    if (width < 260 && (length - 1 - index) % 2) return;
+    shape(svg, "text", "", { x: left + ((width - left) * index) / (length - 1), y: height - 2, "text-anchor": index === length - 1 ? "end" : index ? "middle" : "start" }, text);
   });
   paint(svg, (index) => left + slot * index, y, slot);
   plot.at = { left, slot, bottom };
@@ -483,7 +544,7 @@ function drawCharts() {
     chart.plot.querySelector(".none").hidden = !empty;
     chart.plot.querySelector("svg").toggleAttribute("hidden", empty);
     draw(chart.plot, chart.highest(), chart.paint);
-    chart.plot.setAttribute("aria-label", chart.plot.dataset.name + " in the last hour: " + chart.summary() + ". Use the arrow keys for each step.");
+    chart.plot.setAttribute("aria-label", chart.plot.dataset.name + " " + shownTime + ": " + chart.summary() + ". Use the arrow keys for each step.");
     point(chart, chart.index);
   }
 }
@@ -498,8 +559,9 @@ function point(chart, index) {
   if (tip.hidden) return;
   const { left, slot, bottom } = plot.at;
   shape(plot.querySelector("svg"), "rect", "cursor", { x: left + slot * index, y: 6, width: slot, height: bottom - 6 });
-  const from = stepsFrom + index * 180000;
-  setText(tip, [clock(new Date(from)) + " to " + clock(new Date(from + 180000)), ...chart.lines(steps[index])].join("\\n"));
+  const from = new Date(stepsFrom + index * stepMs);
+  const to = new Date(+from + stepMs);
+  setText(tip, [clock(from) + " to " + (from.toDateString() === to.toDateString() ? time : clock)(to), ...chart.lines(steps[index])].join("\\n"));
   const middle = left + slot * (index + .5);
   tip.style.setProperty("left", Math.max(0, Math.min(plot.clientWidth - tip.offsetWidth, middle > plot.clientWidth / 2 ? middle - tip.offsetWidth - 14 : middle + 14)) + "px");
 }
@@ -580,7 +642,6 @@ function show(status, usage) {
     if (focused?.isConnected) focused.focus();
   }
   shown = ids;
-  const total = { requests: 0, failed: 0, input_tokens: 0, output_tokens: 0, uncounted: 0, waited: 0, answers: 0 };
   list.forEach(({ id, runs_on, real_name, fallback, used, state: [word, , why] }, index) => {
     const { cells } = rows.rows[index];
     const [pill, note] = cells[1].children;
@@ -595,25 +656,21 @@ function show(status, usage) {
     for (const column of [0, 2, 3, 4]) cells[column].title = values[column];
     note.title = why;
     cells[5].title = used.as_fallback ? digits(used.as_fallback) + " taken over from another model" : "";
-    /* A request that moves to a backup counts for both models, but the app sent it once. */
-    total.requests += used.requests - used.as_fallback;
-    for (const name of ["failed", "input_tokens", "output_tokens", "uncounted"]) total[name] += used[name];
-    const answers = Math.max(1, used.requests - used.failed);
-    if (used.average_first_ms !== null) {
-      total.answers += answers;
-      total.waited += used.average_first_ms * answers;
-    }
   });
 
-  /* Failures that a backup caught did not reach the app. */
-  const failed = Math.max(0, total.failed - usage.models.reduce((sum, used) => sum + used.as_fallback, 0));
+  const { total } = usage;
   const up = list.filter(({ reachable }) => reachable).length;
   const down = list.filter(({ reachable }) => !reachable).map(({ id }) => id);
-  const since = "since " + clock(new Date(usage.since));
+  drawn = usage.range;
+  const [name, every] = RANGES[drawn];
+  /* The steps of the last hour are never in the file, so after a start they are not a whole hour yet. */
+  const young = drawn === "1h" && Date.parse(usage.started) > Date.parse(usage.since);
+  shownTime = young ? "since " + clock(new Date(usage.started)) : "in the last " + name;
+  const since = young ? shownTime : "last " + name + (usage.saved || drawn === "1h" ? "" : ", not saved");
   const stats = {
     requests: [short(total.requests), since],
-    failed: [short(failed), total.requests ? (failed / total.requests * 100).toFixed(1) + "% of requests" : since],
-    wait: [total.answers ? seconds(total.waited / total.answers) : "none", "until the first text"],
+    failed: [short(total.failed), total.requests ? (total.failed / total.requests * 100).toFixed(1) + "% of requests" : since],
+    wait: [total.average_first_ms === null ? "none" : seconds(total.average_first_ms), "until the first text"],
     tokens: [short(total.input_tokens + total.output_tokens), short(total.input_tokens) + " in, " + short(total.output_tokens) + " out" + (total.uncounted ? ", " + digits(total.uncounted) + " unknown" : "")],
     models: [up + " of " + list.length, !down.length ? "all can be reached" : down.length === 1 ? down[0] + " is down" : down.length + " are down"],
   };
@@ -622,8 +679,12 @@ function show(status, usage) {
     setText($("more-" + name), stats[name][1]);
   }
   $("icon-models").classList.toggle("fail", !up);
-  steps = usage.last_hour.steps;
-  stepsFrom = Date.parse(usage.last_hour.since);
+  if (usage.steps.values.length !== steps.length) for (const chart of CHARTS) chart.index = undefined;
+  steps = usage.steps.values;
+  stepsFrom = Date.parse(usage.steps.since);
+  stepMs = usage.steps.minutes * 60000;
+  for (const element of document.querySelectorAll(".every")) setText(element, every);
+  for (const element of document.querySelectorAll(".range")) setText(element, shownTime);
   period.hidden = true;
   $("version").textContent = status.version ? "v" + status.version : "";
   board.hidden = false;
@@ -639,15 +700,16 @@ async function update() {
   clearTimeout(timer);
   if (!connected || document.hidden || updating) return;
   updating = true;
+  const asked = range;
   let failure = "";
   try {
-    const [status, usage] = await Promise.all(["/v1/status", "/v1/usage"].map(async (path) => {
+    const [status, usage] = await Promise.all(["/v1/status", "/v1/usage?range=" + asked].map(async (path) => {
       const res = await fetch(path, { headers: headers(), signal: AbortSignal.timeout(10000) });
       if (res.status === 401 && connected) askForKey("Yeti was started again with another key. Enter the new one.");
       if (!res.ok) throw new Error(await reason(res));
       return res.json();
     }));
-    show(status, usage);
+    if (asked === range) show(status, usage);
     shownAt = new Date();
     setLink("Connected", "");
   } catch (error) {
@@ -655,6 +717,7 @@ async function update() {
     if (connected) setLink("Disconnected", " down");
   }
   updating = false;
+  if (asked !== range) return update();
   board.classList.toggle("old", Boolean(failure));
   problem.hidden = !failure;
   if (failure) setText(problem, failure + (shownAt ? " These numbers are from " + clock(shownAt) + "." : "") + " Trying again every 5 seconds.");
@@ -825,8 +888,9 @@ export const UI_PAGE = `<!doctype html>
 <div id="top">
 <button id="toggle" type="button" aria-label="Show or hide the menu">${icon("menu")}</button><span></span>
 <p>Gateway</p><h1 id="title">Overview</h1>
+<div id="ranges" role="group" aria-label="Time shown">${["1h:1 hour", "24h:24 hours", "7d:7 days", "30d:30 days"].map((one) => one.split(":")).map(([value, text]) => `<button type="button" value="${value}">${text}</button>`).join("")}</div>
 <a id="test" class="button" href="#chat">${icon("chat")}Test a model</a>
-<div id="tools"><select id="model" aria-label="Model"></select><button id="clear" class="button" type="button" disabled>Clear</button></div>
+<div id="tools"><select id="model" aria-label="Model"><button><selectedcontent></selectedcontent></button></select><button id="clear" class="button" type="button" disabled>Clear</button></div>
 </div>
 <form id="unlock" hidden>
 <p id="key-note" role="status"></p>
@@ -846,12 +910,12 @@ export const UI_PAGE = `<!doctype html>
 </div>
 <div class="charts">
 <div class="card chart" id="requests">
-<div class="head"><h2>Requests, every 3 minutes</h2><p class="key"><span>Answered</span><span class="backup">By backup</span><span class="fail">Failed</span></p></div>
-<div class="plot" id="requests-plot" role="img" tabindex="0" data-name="Requests"><svg aria-hidden="true"></svg><div class="none" hidden><span>No requests in the last hour. Point your app at</span><code class='address'></code></div><div class="tip" hidden></div></div>
+<div class="head"><h2>Requests, <span class="every"></span></h2><p class="key"><span>Answered</span><span class="backup">By backup</span><span class="fail">Failed</span></p></div>
+<div class="plot" id="requests-plot" role="img" tabindex="0" data-name="Requests"><svg aria-hidden="true"></svg><div class="none" hidden><span>No requests <span class="range"></span>. Point your app at</span><code class='address'></code></div><div class="tip" hidden></div></div>
 </div>
 <div class="card chart" id="tokens">
-<div class="head"><h2>Tokens, every 3 minutes</h2><p class="key"><span>In</span><span class="out">Out</span></p></div>
-<div class="plot" id="tokens-plot" role="img" tabindex="0" data-name="Tokens"><svg aria-hidden="true"></svg><div class="none" hidden><span>No tokens in the last hour</span></div><div class="tip" hidden></div></div>
+<div class="head"><h2>Tokens, <span class="every"></span></h2><p class="key"><span>In</span><span class="out">Out</span></p></div>
+<div class="plot" id="tokens-plot" role="img" tabindex="0" data-name="Tokens"><svg aria-hidden="true"></svg><div class="none" hidden><span>No tokens <span class="range"></span></span></div><div class="tip" hidden></div></div>
 </div>
 </div>
 <div class="card list" tabindex="0" role="group" aria-label="Models">

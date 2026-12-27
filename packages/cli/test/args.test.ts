@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
-import { parseCli } from "../src/args.js";
+import { parseCli, usageFile } from "../src/args.js";
 
 const parse = (args: string, env = {}) => {
   const result = parseCli(args.split(" ").filter(Boolean), env);
@@ -176,4 +176,15 @@ test("refuses two model files with one name, and a file without a name", () => {
     new Error("More than one model file would be named 'qwen'. Name them yourself in a config file."),
   );
   expect(() => parse("--model .gguf")).toThrow(/^Unknown model '.gguf'/);
+});
+
+test.each([
+  [{ HOME: "/home/me" }, "/home/me/.local/share/yeti/usage.db"],
+  [{ HOME: "/home/me", XDG_DATA_HOME: "/data" }, "/data/yeti/usage.db"],
+  [{ HOME: "/home/me", XDG_DATA_HOME: "data" }, "/home/me/.local/share/yeti/usage.db"],
+  [{ HOME: "/home/me", XDG_DATA_HOME: "" }, "/home/me/.local/share/yeti/usage.db"],
+  [{ HOME: "" }, undefined],
+  [{}, undefined],
+])("keeps the counts of %j in %s", (env, file) => {
+  expect(usageFile(env)).toBe(file);
 });

@@ -226,8 +226,8 @@ Add `--ui` and open Yeti's address in the browser:
   <img src="docs/assets/overview.png" alt="The Yeti overview: requests, failures, waiting time and tokens, two charts of the last hour, and a table of the models with their state" width="860">
 </p>
 
-- **Overview:** which models are up, why one is failing, and how much each one is used. The charts show the last hour, with requests a
-  backup had to answer in yellow. It refreshes every 5 seconds.
+- **Overview:** which models are up, why one is failing, and how much each one is used in the last hour, 24 hours, 7 days or
+  30 days. Requests a backup had to answer are yellow. It refreshes every 5 seconds.
 - **Chat:** pick a model, send a message, and see how quickly it answers. Lists, tables and code are formatted.
 
 "Up" means that the server of a model answers. It does not check the model or your key, because that would take a real request,
@@ -280,17 +280,20 @@ Yeti counts requests, failures, waiting time and tokens for each model. The log 
 318ms /v1/chat/completions fast 200 30 in, 4 out
 ```
 
-And this shows the totals since Yeti started:
+And this shows the totals of the last 7 days. `1h`, `24h` and `30d` work too, and without a range you see everything since Yeti started:
 
 ```bash
-curl http://127.0.0.1:8080/v1/usage
+curl "http://127.0.0.1:8080/v1/usage?range=7d"
 ```
 
 - **Only real numbers.** Yeti counts what the provider reports and never guesses. An answer without a report is `uncounted`, such
   as one your app stopped halfway. The provider can still charge for it.
 - **Streams count too.** Yeti asks Ollama, OpenAI and Anthropic for the tokens of a stream, and hides that extra part from apps that
   did not ask for it. Model files and servers with a `url` get your request unchanged.
-- **Nothing private.** No prompts, answers or keys are kept. The counts are gone when Yeti stops.
+- **Still there after a restart.** Yeti saves the counts of each hour for 90 days in `~/.local/share/yeti/usage.db`, once a minute and when it
+  stops. Several Yetis with the same home folder add to the same counts. The last hour has finer steps, which are not saved. Delete the file to start from zero.
+  If you set `XDG_DATA_HOME`, the file is in `yeti/usage.db` there.
+- **Nothing private.** The file holds model names, hours and numbers, and only you can read it. No prompts, answers or keys are kept.
 
 ## Share it on your network
 
@@ -371,7 +374,7 @@ Started in someone else's folder, Yeti could use their key, so look at that line
 | --- | --- |
 | `POST /v1/chat/completions` | Chat, with or without streaming |
 | `GET /v1/models` | List your models |
-| `GET /v1/usage` | Requests, failures and tokens for each model |
+| `GET /v1/usage` | Requests, failures and tokens for each model, with `?range=1h`, `24h`, `7d` or `30d` |
 | `GET /health` | Check that Yeti is running |
 | `GET /v1/status` | Where each model runs, and whether its server can be reached |
 | `GET /` | The web UI, with `--ui` |
@@ -404,7 +407,7 @@ Ideas and bug reports are welcome. The design is still moving, so please
 <details>
 <summary><b>Build and test it yourself</b></summary>
 
-You need Node.js 22.12 or newer and [pnpm](https://pnpm.io/installation) 12. The build downloads its own copy of
+You need Node.js 22.13 or newer (version 22 prints a note that its SQLite is experimental) and [pnpm](https://pnpm.io/installation) 12. The build downloads its own copy of
 [Bun](https://bun.com), the engine Yeti runs on.
 
 ```bash

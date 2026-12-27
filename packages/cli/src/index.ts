@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun --no-env-file --config=/dev/null
 import { readFileSync } from "node:fs";
 import { graphicsCards, isLoopback, startGateway, type RequestLog } from "@yeti/core";
-import { behind, parseCli, USAGE } from "./args.js";
+import { behind, parseCli, usageFile, USAGE } from "./args.js";
 import { banner } from "./banner.js";
 import { liftRequestLimit } from "./limit.js";
 import { logLine, wantsColor } from "./log.js";
@@ -24,6 +24,9 @@ async function main() {
   const warn = (message: string) => void process.stderr.write(`yeti: ${message}\n`);
 
   if (options.envProblem) warn(options.envProblem);
+  /* @info - not from the .env file: a file there must not choose where Yeti writes */
+  const file = usageFile(process.env);
+  if (!file) warn("Cannot save usage, because HOME is not set. The counts are kept until Yeti stops.");
 
   const stopping = new AbortController();
   const stop = async () => {
@@ -38,7 +41,7 @@ async function main() {
 
   const plain = !process.stdout.isTTY || process.env.TERM === "dumb";
   const findingCards = options.llama && !plain ? graphicsCards(options.llama, stopping.signal) : undefined;
-  const starting = startGateway({ ...options, describe: behind, version: readVersion(), log, warn, signal: stopping.signal });
+  const starting = startGateway({ ...options, describe: behind, version: readVersion(), usageFile: file, log, warn, signal: stopping.signal });
   const gateway = await starting.catch((error: NodeJS.ErrnoException) => {
     /* @info - stop() ends the program */
     if (stopping.signal.aborted) return new Promise<never>(() => {});

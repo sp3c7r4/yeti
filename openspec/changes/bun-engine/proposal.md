@@ -7,7 +7,7 @@ into one file, so users need no other tools.
 
 ## What Changes
 
-- Bun is the default engine. Node 22.12 or newer keeps working and stays tested.
+- Bun is the default engine. Node 22.13 or newer keeps working and stays tested.
 - `pnpm build:bin` builds Yeti as one Linux program, as small as Bun allows.
 - Yeti lifts Bun's default limit of 256 provider requests at once.
 - A repeatable load test in `loadtest/`.

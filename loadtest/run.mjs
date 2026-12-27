@@ -26,7 +26,8 @@ async function measure(runtime, streams) {
   let url = MOCK;
   if (runtime) {
     const args = [...runtime, "--model", "m", "--url", MOCK, "--port", "0"];
-    gateway = pinned("0,1", args, { stdio: ["ignore", "pipe", "ignore"] });
+    /* @info - without HOME and XDG_DATA_HOME, so that these requests are not added to your own usage */
+    gateway = pinned("0,1", args, { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, HOME: undefined, XDG_DATA_HOME: undefined } });
     const [line] = await once(gateway.stdout, "data");
     url = String(line).match(/http:\S+(?=\/v1)/)[0];
   }

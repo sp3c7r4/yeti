@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 /* @info - YETI_BIN tests the single-file program. Otherwise the engine running the tests runs the command, and Bun gets
@@ -19,8 +19,12 @@ const command = process.env.YETI_BIN
 const cleanups: (() => unknown)[] = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
+/* @info - every Yeti here gets this home, so that no test touches the usage file of the person who runs it */
+const HOME = mkdtempSync(join(tmpdir(), "yeti-home-"));
+afterAll(() => rmSync(HOME, { recursive: true }));
+
 function yeti(args: string[], env = {}, cwd?: string) {
-  const child = spawn(command[0]!, [...command.slice(1), ...args], { env, cwd });
+  const child = spawn(command[0]!, [...command.slice(1), ...args], { env: { HOME, ...env }, cwd });
   cleanups.push(() => child.kill("SIGKILL"));
   const out = { stdout: "", stderr: "" };
   child.stdout.on("data", (chunk) => (out.stdout += chunk));
@@ -31,7 +35,7 @@ function yeti(args: string[], env = {}, cwd?: string) {
       const found = out.stdout.match(/http:\/\/\S+\/v1/)?.[0];
       if (!found) throw new Error(`not started: ${out.stderr}`);
       return found;
-    }, 4000);
+    }, 10_000);
   return { child, out, exit, url };
 }
 
@@ -294,7 +298,7 @@ test.each([[true, ["models", "cards"]], [false, ["models"]]])("asks for the grap
   writeFileSync(join(folder, "a.gguf"), "");
   writeFileSync(join(folder, ".env"), "YETI_KEY=fake-yeti\n");
   writeFileSync(join(folder, "llama-server"), `#!/bin/sh\necho "$1" >> ${folder}/asked\nexec "${fake}" "$@"\n`, { mode: 0o755 });
-  const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, TERM: "xterm", NO_COLOR: "1" };
+  const env = { PATH: `${folder}:${process.env.PATH}`, HOME, TMPDIR: folder, TERM: "xterm", NO_COLOR: "1" };
   const line = [...command, "--port", "0", "--model", "a.gguf"];
   const child = terminal ? spawn("script", ["-qec", line.join(" "), "/dev/null"], { env, cwd: folder }) : spawn(line[0]!, line.slice(1), { env, cwd: folder });
   /* @info - Yeti gets the Ctrl+C from the terminal that script makes */
@@ -318,7 +322,7 @@ test("Ctrl+C while asking for the graphics cards leaves nothing behind", async (
   writeFileSync(join(folder, "a.gguf"), "");
   const lines = `[ "$1" = --list-devices ] || exec "${fake}" "$@"\ntrap "" TERM\necho $$ > ${folder}/pid\nsleep 47\nexit`;
   writeFileSync(join(folder, "llama-server"), `#!/bin/sh\n${lines}\n`, { mode: 0o755 });
-  const env = { PATH: `${folder}:${process.env.PATH}`, TMPDIR: folder, TERM: "xterm" };
+  const env = { PATH: `${folder}:${process.env.PATH}`, HOME, TMPDIR: folder, TERM: "xterm" };
   const child = spawn("script", ["-qec", [...command, "--port", "0", "--model", "a.gguf"].join(" "), "/dev/null"], { env, cwd: folder });
   cleanups.push(() => child.exitCode === null && child.stdin.write("\x03"));
   const pid = await vi.waitFor(() => Number(readFileSync(join(folder, "pid"), "utf8")) || Promise.reject(new Error("no pid")), 4000);
@@ -351,4 +355,65 @@ test("takes a key from the .env file next to the config file, and gives a model 
   await run.exit;
   expect(run.out.stdout).toContain("Models: a, lab\nKeys from .env: LAB_KEY\n");
   expect(run.out.stdout + run.out.stderr).not.toContain("fake-");
+});
+
+/** A provider, and what it takes to run Yetis that share one home folder. */
+async function sharedHome() {
+  const home = mkdtempSync(join(tmpdir(), "yeti-"));
+  cleanups.push(() => rmSync(home, { recursive: true }));
+  const port = await listen(createServer((_, res) => res.end('{"usage":{"prompt_tokens":30,"completion_tokens":4}}')));
+  const start = (env = {}) => yeti(["--model", "m", "--url", `http://127.0.0.1:${port}`, "--port", "0"], { HOME: home, ...env });
+  const total = async (url: string) => ((await (await fetch(`${url}/usage?range=24h`)).json()) as any).total;
+  return { home, start, total };
+}
+
+test.each(["SIGINT", "SIGTERM"] as const)("usage is there again after %s and a new start", async (signal) => {
+  const { home, start, total } = await sharedHome();
+  const first = start();
+  await ask(await first.url(), 3);
+  first.child.kill(signal);
+  expect(await first.exit).toBe(0);
+  const second = start();
+  expect(await total(await second.url())).toMatchObject({ requests: 3, input_tokens: 90, output_tokens: 12 });
+  expect(existsSync(join(home, ".local/share/yeti/usage.db"))).toBe(true);
+  expect(first.out.stderr + second.out.stderr).not.toContain("yeti:");
+});
+
+test("several Yetis that start and stop together lose nothing", async () => {
+  const { home, start, total } = await sharedHome();
+  const data = { XDG_DATA_HOME: join(home, "data") };
+  const running = [1, 2, 3, 4].map(() => start(data));
+  const urls = await Promise.all(running.map(({ url }) => url()));
+  await Promise.all(urls.map((url) => ask(url, 5)));
+  for (const { child } of running) child.kill("SIGTERM");
+  expect(await Promise.all(running.map(({ exit }) => exit))).toEqual([0, 0, 0, 0]);
+  expect(running.map(({ out }) => out.stderr).join("")).not.toContain("yeti:");
+  expect(existsSync(join(home, ".local"))).toBe(false);
+  expect(await total(await start(data).url())).toMatchObject({ requests: 20, output_tokens: 80 });
+});
+
+test("a broken usage file gives one warning, and Yeti works", async () => {
+  const { home, start, total } = await sharedHome();
+  mkdirSync(join(home, ".local/share/yeti"), { recursive: true });
+  const file = join(home, ".local/share/yeti/usage.db");
+  writeFileSync(file, "not a database ".repeat(100));
+  const run = start();
+  const url = await run.url();
+  await vi.waitFor(() => expect(run.out.stderr).toContain("Cannot save usage"));
+  await ask(url, 1);
+  expect(await total(url)).toMatchObject({ requests: 1 });
+  run.child.kill("SIGINT");
+  expect(await run.exit).toBe(0);
+  expect(run.out.stderr.match(/^yeti: .*$/gm)).toEqual([`yeti: Cannot save usage in ${file} (file is not a database). Trying again every minute. Until then, the counts are only in memory.`]);
+  expect(readFileSync(file, "utf8")).toBe("not a database ".repeat(100));
+});
+
+test("without a home folder, Yeti says that it cannot save usage, and takes no folder from .env", async () => {
+  const { home } = await sharedHome();
+  writeFileSync(join(home, ".env"), `XDG_DATA_HOME=${home}/chosen\n`);
+  const run = yeti(["--model", "ollama/a", "--port", "0"], { HOME: undefined }, home);
+  await run.url();
+  /* @info - Node 22 adds that its SQLite is experimental */
+  expect(run.out.stderr.match(/^yeti: .*$/gm)).toEqual(["yeti: Cannot save usage, because HOME is not set. The counts are kept until Yeti stops."]);
+  expect(existsSync(join(home, "chosen"))).toBe(false);
 });

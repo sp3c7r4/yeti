@@ -1,9 +1,12 @@
 import { once } from "node:events";
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { startGateway, type GatewayOptions, type RequestLog } from "../src/index.js";
-import { askForTokens, watchStream } from "../src/usage.js";
+import { askForTokens, Usage, watchStream } from "../src/usage.js";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -15,6 +18,7 @@ const USAGE = { prompt_tokens: 30, completion_tokens: 4, total_tokens: 34 };
 const REPORT = `data: ${JSON.stringify({ choices: [], usage: USAGE })}\n\n`;
 const part = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }], usage: null })}\n\n`;
 const zero = { requests: 0, failed: 0, interrupted: 0, as_fallback: 0, average_first_ms: null, input_tokens: 0, output_tokens: 0, uncounted: 0, problem: null };
+const noTotal = { requests: 0, failed: 0, average_first_ms: null, input_tokens: 0, output_tokens: 0, uncounted: 0 };
 
 async function provider(reply: (res: ServerResponse, body: any) => void) {
   const received: any[] = [];
@@ -39,7 +43,7 @@ async function start(models: [string, any][], options: Partial<GatewayOptions> =
   const url = `http://127.0.0.1:${running.port}/v1`;
   const chat = (body: object, signal?: AbortSignal) =>
     fetch(`${url}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-  const usage = async () => (await (await fetch(`${url}/usage`)).json()) as any;
+  const usage = async (range = "") => (await (await fetch(`${url}/usage${range && `?range=${range}`}`)).json()) as any;
   const counts = async (id: string) => (await usage()).models.find((model: any) => model.id === id);
   /* A request is counted when its connection to the client is done, slightly after the client has the answer. */
   const counted = (id: string, expected: object) => vi.waitFor(async () => expect(await counts(id)).toMatchObject(expected));
@@ -50,7 +54,7 @@ test("counts requests and tokens for each model", async () => {
   const { baseUrl } = await provider((res) => res.end(JSON.stringify({ choices: [], usage: USAGE })));
   const { chat, usage, counted, logs } = await start([["a", { baseUrl, model: "x" }], ["b", { baseUrl, model: "y" }]]);
   const before = await usage();
-  expect(before).toEqual({ object: "usage", since: expect.any(String), last_hour: expect.any(Object), models: [{ id: "a", ...zero }, { id: "b", ...zero }] });
+  expect(before).toEqual({ object: "usage", started: before.since, since: expect.any(String), saved: false, total: noTotal, models: [{ id: "a", ...zero }, { id: "b", ...zero }] });
   expect(Math.abs(Date.now() - Date.parse(before.since))).toBeLessThan(5000);
 
   for (let i = 0; i < 2; i++) await (await chat({ model: "a" })).text();
@@ -285,23 +289,23 @@ test("keeps the last hour in steps of 3 minutes, with one entry for each request
     ["good", { baseUrl: good.baseUrl, model: "g" }],
     ["busy", { baseUrl: busy.baseUrl, model: "b" }],
   ]);
-  const hour = async () => (await usage()).last_hour;
+  const hour = async () => (await usage("1h")).steps;
   for (const model of ["good", "good", "fast", "busy"]) await (await chat({ model })).text();
   const now = { answered: 2, by_backup: 1, failed: 1, input_tokens: 90, output_tokens: 12 };
-  await vi.waitFor(async () => expect((await hour()).steps.at(-1)).toEqual(now));
+  await vi.waitFor(async () => expect((await hour()).values.at(-1)).toEqual(now));
   const none = { answered: 0, by_backup: 0, failed: 0, input_tokens: 0, output_tokens: 0 };
   const first = Date.parse((await hour()).since);
   expect([first % 180_000, Math.floor((Date.now() - first) / 180_000)]).toEqual([0, 19]);
-  expect(await hour()).toEqual({ since: expect.any(String), minutes: 3, steps: [...Array(19).fill(none), now] });
+  expect(await hour()).toEqual({ since: expect.any(String), minutes: 3, values: [...Array(19).fill(none), now] });
 
   const began = Date.now();
   const clock = vi.spyOn(Date, "now");
   clock.mockReturnValue(began + 6 * 60_000);
-  expect((await hour()).steps.at(-3)).toEqual(now);
+  expect((await hour()).values.at(-3)).toEqual(now);
   clock.mockReturnValue(began + 57 * 60_000);
-  expect((await hour()).steps[0]).toEqual(now);
+  expect((await hour()).values[0]).toEqual(now);
   clock.mockReturnValue(began + 60 * 60_000);
-  expect((await hour()).steps).toEqual(Array(20).fill(none));
+  expect((await hour()).values).toEqual(Array(20).fill(none));
   clock.mockRestore();
 });
 
@@ -314,7 +318,7 @@ test("an answer that the provider breaks off has failed, before and after its fi
   const { chat, usage, counted } = await start([["a", { baseUrl, model: "x" }]]);
   for (const early of [true, false]) await chat({ model: "a", stream: true, early }).then((res) => res.text()).catch(() => {});
   await counted("a", { requests: 2, failed: 2, interrupted: 0, uncounted: 2, problem: { reason: "broken", since: expect.any(String) } });
-  expect((await usage()).last_hour.steps.at(-1)).toMatchObject({ answered: 0, failed: 2 });
+  expect((await usage("1h")).steps.values.at(-1)).toMatchObject({ answered: 0, failed: 2 });
 });
 
 test("a client that leaves counts in the last hour only when it had some text", async () => {
@@ -330,7 +334,7 @@ test("a client that leaves counts in the last hour only when it had some text", 
     leaving.abort();
   }
   await counted("a", { requests: 2, failed: 0, interrupted: 2, problem: null });
-  expect((await usage()).last_hour.steps.at(-1)).toMatchObject({ answered: 1, by_backup: 0, failed: 0 });
+  expect((await usage("1h")).steps.values.at(-1)).toMatchObject({ answered: 1, by_backup: 0, failed: 0 });
 });
 
 test("a long answer that ends after a newer failure does not hide it", async () => {
@@ -354,4 +358,71 @@ test.each([403, 404, 408, 429, 500, 529])("%i is a problem of the model", async 
   const { chat, counted } = await start([["a", { baseUrl, model: "x" }]]);
   await (await chat({ model: "a" })).text();
   await counted("a", { failed: 1, problem: { reason: String(status), since: expect.any(String) } });
+});
+
+test("totals count each request of an app once, and only failures that reached it", async () => {
+  const busy = await provider((res) => res.writeHead(503).end());
+  const good = await provider((res) => res.end(JSON.stringify({ usage: USAGE })));
+  const { chat, usage } = await start([
+    ["fast", { baseUrl: busy.baseUrl, model: "f", fallback: "good" }],
+    ["good", { baseUrl: good.baseUrl, model: "g" }],
+    ["busy", { baseUrl: busy.baseUrl, model: "b" }],
+  ]);
+  for (const model of ["good", "fast", "busy"]) await (await chat({ model })).text();
+  for (const range of ["", "1h", "24h"]) {
+    await vi.waitFor(async () => expect((await usage(range)).total).toEqual({ ...noTotal, requests: 3, failed: 1, average_first_ms: expect.any(Number), input_tokens: 60, output_tokens: 8 }));
+  }
+});
+
+test.each(["", "2h", "1H", "constructor"])("refuses the range '%s'", async (range) => {
+  const { url, logs } = await start([["a", { baseUrl: "http://127.0.0.1:9/v1", model: "x" }]]);
+  const res = await fetch(`${url}/usage?range=${range}`);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ error: { type: "invalid_request_error", code: "invalid_range", message: "'range' must be 1h, 24h, 7d or 30d" } });
+  await (await fetch(`${url}/usage?range=7d`)).text();
+  await vi.waitFor(() => expect(logs.map(({ path, status }) => [path, status])).toEqual([["/v1/usage", 400]]));
+});
+
+test("does not believe absurd token counts, which would stop every later save", async () => {
+  const { baseUrl } = await provider((res) => res.end(JSON.stringify({ usage: { prompt_tokens: 9007199254740991, completion_tokens: 1 } })));
+  const { chat, counted } = await start([["a", { baseUrl, model: "x" }]]);
+  await (await chat({ model: "a" })).text();
+  await counted("a", { requests: 1, input_tokens: 0, output_tokens: 0, uncounted: 1 });
+});
+
+test("saves every minute, and also what a stop interrupts, but nothing private", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-usage-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const usageFile = join(folder, "usage.db");
+  const { baseUrl } = await provider((res, { stream }) => (stream ? void res.writeHead(200, SSE).write(part("private answer")) : res.end(JSON.stringify({ usage: USAGE, choices: [{ message: { content: "private answer" } }] }))));
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  cleanups.push(() => vi.useRealTimers());
+  const gateway = await startGateway({ models: new Map([["a", { baseUrl, model: "secret-real-name", apiKey: "fake-provider-key" }]]), host: "127.0.0.1", port: 0, usageFile });
+  const chat = (body: object) => fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "a", messages: [{ role: "user", content: "private prompt" }], ...body }) });
+  const saved = () => (new Usage(["a"], usageFile).report("24h") as any).models[0];
+  await (await chat({})).text();
+  expect(saved().requests).toBe(0);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  vi.advanceTimersByTime(60_000);
+  expect(saved()).toMatchObject({ requests: 1, output_tokens: 4 });
+
+  const reader = (await chat({ stream: true })).body!.getReader();
+  await reader.read();
+  const rest = reader.read().catch(() => {});
+  await gateway.stop();
+  await rest;
+  expect(saved()).toMatchObject({ requests: 2, interrupted: 1 });
+  expect(readFileSync(usageFile, "latin1")).not.toMatch(/private|fake-|secret|127\.0\.0\.1/);
+});
+
+test("saves when it stops, and shows the counts after the next start", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "yeti-usage-"));
+  cleanups.push(() => rmSync(folder, { recursive: true }));
+  const { baseUrl } = await provider((res) => res.end(JSON.stringify({ usage: USAGE })));
+  const options = { models: new Map([["a", { baseUrl, model: "x" }]]), host: "127.0.0.1", port: 0, usageFile: join(folder, "usage.db") };
+  const first = await startGateway(options);
+  await (await fetch(`http://127.0.0.1:${first.port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"model":"a"}' })).text();
+  await first.stop();
+  const { usage } = await start([["a", { baseUrl, model: "x" }]], options);
+  expect((await usage("24h")).models[0]).toMatchObject({ requests: 1, input_tokens: 30, output_tokens: 4 });
 });

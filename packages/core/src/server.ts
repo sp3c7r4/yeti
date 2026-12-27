@@ -8,7 +8,7 @@ import { bodyLimit } from "hono/body-limit";
 import { startLlama, type LocalModel } from "./llama.js";
 import { LOGO } from "./logo.js";
 import { reachable, sendChat, type Target } from "./provider.js";
-import { askForTokens, Usage, watchAnswer, watchStream, type Tokens, type Watcher } from "./usage.js";
+import { askForTokens, isRange, Usage, watchAnswer, watchStream, type Tokens, type Watcher } from "./usage.js";
 import { UI_HEADERS, UI_PAGE } from "./ui.js";
 
 /** A finished request. Holds no content, key or query. */
@@ -55,6 +55,8 @@ export interface GatewayOptions {
   describe?: (model: Target | LocalModel) => [place: string, realName: string];
   /** Shown in the web UI. */
   version?: string;
+  /** Keeps the counts of 90 days in this SQLite file. Without it, they are gone when the gateway stops. */
+  usageFile?: string;
   log?: (request: RequestLog) => void;
   /** For problems outside a request, such as a local model server that stopped. */
   warn?: (message: string) => void;
@@ -68,6 +70,7 @@ export interface Gateway {
 }
 
 const STATUS_MS = 10_000;
+const SAVE_MS = 60_000;
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 export function isLoopback(host: string): boolean {
@@ -198,9 +201,8 @@ function statusChecker(models: ReadonlyMap<string, Target>) {
   };
 }
 
-function createApp({ key, ui, describe, version, log, models: described }: GatewayOptions, models: ReadonlyMap<string, Target>) {
+function createApp({ key, ui, describe, version, log, models: described }: GatewayOptions, models: ReadonlyMap<string, Target>, usage: Usage) {
   const app = new Hono<{ Bindings: HttpBindings; Variables: { model?: string; firstAt?: number; last?: Try } }>();
-  const usage = new Usage(models.keys());
   const check = statusChecker(models);
   const keyHash = key ? sha256(key) : undefined;
 
@@ -218,26 +220,24 @@ function createApp({ key, ui, describe, version, log, models: described }: Gatew
       const firstAt = c.get("firstAt");
       const last = c.get("last");
       if (last) {
-        const counts = usage.of(last.model);
-        const step = usage.now();
+        const { model, tokens } = last;
         const failed = last.broken || (!last.works && !interrupted);
-        if (failed) usage.fail(last.model, last.broken ? "broken" : last.reason, last.startedAt);
-        else if (interrupted) counts.interrupted++;
-        else usage.succeed(last.model, last.startedAt);
-        if (failed) step.failed++;
-        else if (!interrupted || firstAt) step[last.asFallback ? "by_backup" : "answered"]++;
-        step.input_tokens += last.tokens?.input ?? 0;
-        step.output_tokens += last.tokens?.output ?? 0;
-        if (last.works && firstAt) {
-          counts.answers++;
-          counts.firstMs += firstAt - last.startedAt;
-        }
-        counts.input += last.tokens?.input ?? 0;
-        counts.output += last.tokens?.output ?? 0;
-        if ((interrupted || last.works) && !last.tokens) counts.uncounted++;
+        if (failed) usage.fail(model, last.broken ? "broken" : last.reason, last.startedAt);
+        else if (!interrupted) usage.succeed(model, last.startedAt);
+        const waited = last.works && firstAt ? Math.round(firstAt - last.startedAt) : undefined;
+        usage.add(model, {
+          interrupted: Number(interrupted && !failed),
+          app_failed: Number(failed),
+          [last.asFallback ? "app_by_backup" : "app_answered"]: Number(!failed && Boolean(!interrupted || firstAt)),
+          answers: Number(waited !== undefined),
+          first_ms: waited,
+          input_tokens: tokens?.input,
+          output_tokens: tokens?.output,
+          uncounted: Number((interrupted || last.works) && !tokens),
+        });
       }
       /* @info - the web UI asks for these every few seconds, which would bury the other lines */
-      if (outgoing.statusCode === 200 && /^\/v1\/(status|usage)$/.test(incoming.url ?? "")) return;
+      if (outgoing.statusCode === 200 && /^\/v1\/(status|usage)(\?|$)/.test(incoming.url ?? "")) return;
       log?.({
         /* @info - the raw path, because the decoded one can hold codes that control a terminal */
         path: (incoming.url ?? "")
@@ -280,7 +280,11 @@ function createApp({ key, ui, describe, version, log, models: described }: Gatew
     }),
   );
 
-  app.get("/v1/usage", (c) => c.json(usage.report()));
+  app.get("/v1/usage", (c) => {
+    const range = c.req.query("range");
+    if (range !== undefined && !isRange(range)) return fail(c, 400, "invalid_range", "'range' must be 1h, 24h, 7d or 30d");
+    return c.json(usage.report(range));
+  });
 
   app.get("/v1/status", async (c) => {
     const status = [...models].map(async ([id, target]) => {
@@ -328,8 +332,7 @@ function createApp({ key, ui, describe, version, log, models: described }: Gatew
       for (let failed = ""; ; ) {
         last = { model: name, startedAt: performance.now(), works: false, asFallback: failed !== "", reason: "" };
         c.set("last", last);
-        usage.of(name).requests++;
-        if (failed) usage.of(name).asFallback++;
+        usage.add(name, { requests: 1, as_fallback: Number(failed !== "") });
         const asking = target.asksUsage ? askForTokens(body) : undefined;
         hidesReport = asking !== undefined;
         const fallback = models.get(target.fallback ?? "");
@@ -401,7 +404,8 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
   const llama = files.size > 0 ? await startLlama(program, files, warn, signal) : undefined;
   /* @info - in the order the user wrote them, which /v1/models and the chat page show */
   const targets = new Map([...options.models.keys()].map((name) => [name, (llama?.targets.get(name) ?? models.get(name))!]));
-  const server = createAdaptorServer({ fetch: createApp(options, targets).fetch }) as Server;
+  const usage = new Usage(targets.keys(), options.usageFile, warn);
+  const server = createAdaptorServer({ fetch: createApp(options, targets, usage).fetch }) as Server;
   const openResponses = new Set<Promise<void>>();
   server.on("request", (_, res) => {
     const closed = new Promise<void>((resolve) => res.once("close", resolve));
@@ -414,6 +418,9 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
     await llama?.stop();
     throw error;
   }
+  /* @info - now, so that a broken file is known from the start */
+  usage.save();
+  const saving = setInterval(() => usage.save(), SAVE_MS);
   return {
     port: (server.address() as AddressInfo).port,
     async stop() {
@@ -422,6 +429,8 @@ export async function startGateway(options: GatewayOptions): Promise<Gateway> {
       server.closeAllConnections();
       /* @info - an interrupted response closes, and is logged, slightly after the server does */
       await Promise.all([llama?.stop(), closed, ...openResponses]);
+      clearInterval(saving);
+      usage.save(2000, "The counts since the last save are lost.");
     },
   };
 }

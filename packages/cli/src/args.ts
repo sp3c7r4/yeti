@@ -1,5 +1,5 @@
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { isLoopback, type GatewayOptions, type LocalModel, type Target } from "@yeti/core";
 /* @info - import() here would add 15 MB to the program, because Bun then keeps parts Yeti never uses */
@@ -80,6 +80,13 @@ function withEnvFile(folder: string, env: Env) {
   /* @info - read when the options are complete, because used fills while they are made */
   const origin = () => ({ envKeys: [...used], envProblem: problem });
   return { env: keys, origin };
+}
+
+/** Where the counts are kept. Undefined without a home folder. */
+export function usageFile({ XDG_DATA_HOME: data = "", HOME: home = "" }: Env): string | undefined {
+  /* @info - the XDG rules say to ignore a path that does not start at the root */
+  if (isAbsolute(data)) return join(data, "yeti", "usage.db");
+  return isAbsolute(home) ? join(home, ".local", "share", "yeti", "usage.db") : undefined;
 }
 
 export function readKey(env: Env, name: string): string | undefined {
