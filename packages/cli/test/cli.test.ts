@@ -58,7 +58,7 @@ test("prints help and version", async () => {
   }
   const version = yeti(["--version"]);
   expect(await version.exit).toBe(0);
-  expect(version.out.stdout).toBe("0.3.0\n");
+  expect(version.out.stdout).toBe("0.4.0\n");
 });
 
 test("prints one line and exits 1 on bad input", async () => {
@@ -170,7 +170,7 @@ test("serves the web UI and prints its address", async () => {
   await vi.waitFor(() => expect(run.out.stdout).toContain(`Web UI: ${ui}\n`));
   expect(await (await fetch(ui)).text()).toContain("<title>Yeti</title>");
   const status = (await (await fetch(`${url}/status`)).json()) as any;
-  expect(status.version).toBe("0.3.0");
+  expect(status.version).toBe("0.4.0");
   const [model] = status.models;
   expect(model).toMatchObject({ id: "ollama/a", runs_on: "Ollama", real_name: "a", fallback: null });
 

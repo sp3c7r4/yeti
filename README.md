@@ -78,7 +78,7 @@ ollama pull qwen2.5:0.5b
 yeti --model ollama/qwen2.5:0.5b --ui
 ```
 
-Open http://127.0.0.1:8080/ for the dashboard, and choose **Chat** to say hello. (With v0.3.0, use `--chat` and open http://127.0.0.1:8080/chat.)
+Open http://127.0.0.1:8080/ for the dashboard, and choose **Chat** to say hello.
 
 <details>
 <summary><b>Updates, install problems and supported machines</b></summary>
@@ -225,8 +225,6 @@ the card. When Yeti starts in a terminal, it shows the card that `llama-server` 
 
 ## Web UI
 
-> This is newer than v0.3.0. Until v0.4.0 is out, use `--chat` instead of `--ui`, and open `/chat`. It has only the chat.
-
 Add `--ui` and open Yeti's address in the browser:
 
 <p align="center">
@@ -278,8 +276,6 @@ In a terminal the time is in a colored box: green under 1 second, yellow under 5
 request failed.
 
 ## See what each model uses
-
-> This is newer than v0.3.0. Until v0.4.0 is out, [build Yeti from source](#contributing) to use it.
 
 Yeti counts requests, failures, waiting time and tokens for each model. The log shows the tokens of a request:
 

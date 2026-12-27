@@ -2,7 +2,7 @@
 
 ## In Progress
 
-None. v0.3.0 holds everything from `local-models` to `edgetest/` in the list below. v0.4.0 will hold what follows.
+None. v0.4.0 holds everything from `usage` on in the list below, and an installer that continues a broken download.
 
 ## Backlog
 
